@@ -1,0 +1,6 @@
+## Interface: 30300
+## Title: |cff00ccffItemSense|r
+## Notes: Tells you what gear actually gives you and if it is junk or good.
+## Author: ItsRavens
+## Version: 1.0.0
+ItemSense.lua
