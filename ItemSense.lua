@@ -209,6 +209,27 @@ local function scanArmor(tooltip)
     return 0
 end
 
+-- Scan a tooltip for caster text (Spell Power, Mana per 5 in Equip/Use lines).
+-- GetItemStats does not parse "Use:" or complex effect strings in 3.3.5a.
+local function scanCasterText(tooltip)
+    if not tooltip then return false end
+    local name = tooltip:GetName()
+    if not name then return false end
+    for i = 1, tooltip:NumLines() do
+        local line = _G[name .. "TextLeft" .. i]
+        if line then
+            local text = line:GetText()
+            if text and type(text) == "string" then
+                local lower = text:lower()
+                if lower:find("spell power") or lower:find("mana per 5") or lower:find("mana every 5") then
+                    return true
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- Scan a tooltip for weapon speed ("Speed X.XX").
 -- GetItemInfo does NOT return weapon delay in WotLK.
 -- In WoW tooltips, Speed is on TextRight (opposite weapon type on TextLeft).
@@ -263,28 +284,36 @@ local function getParsedItem(link, tooltip)
 
     local stats = extractStats(itemLink)
     local armor = 0
+    local isCasterText = false
 
     -- Prefer scanning the provided tooltip (already populated for the
     -- hovered item — zero extra cost).
     if tooltip then
         armor = scanArmor(tooltip)
+        isCasterText = scanCasterText(tooltip)
     end
     -- Fallback / equipped-item path: scan a hidden tooltip.
-    if armor == 0 then
+    if armor == 0 or not tooltip then
         local tip = getScanTip()
         tip:ClearLines()
         tip:SetHyperlink(itemLink)
-        armor = scanArmor(tip)
+        if armor == 0 then
+            armor = scanArmor(tip)
+        end
+        if not isCasterText then
+            isCasterText = scanCasterText(tip)
+        end
     end
 
     local parsed = {
-        stats       = stats,
-        armor       = armor,
-        equipSlot   = equipSlot,
-        itemSubType = itemSubType,
-        itemType    = itemType,
-        itemID      = itemID,
-        link        = itemLink,
+        stats        = stats,
+        armor        = armor,
+        isCasterText = isCasterText,
+        equipSlot    = equipSlot,
+        itemSubType  = itemSubType,
+        itemType     = itemType,
+        itemID       = itemID,
+        link         = itemLink,
     }
     itemCache[itemID] = parsed
     return parsed
@@ -473,7 +502,7 @@ local function buildVerdict(parsed, equipped, deltas, weaponSpeed)
     end
 
     -- 2) Caster / healer stats -> hard junk (highest priority)
-    if s.INTELLECT > 0 or s.SPIRIT > 0 or s.SPELL_POWER > 0 then
+    if s.INTELLECT > 0 or s.SPIRIT > 0 or s.SPELL_POWER > 0 or parsed.isCasterText then
         return "|cffff2020Verdict: JUNK (Caster / Healer stats)|r"
     end
 
@@ -522,7 +551,7 @@ local function buildVerdict(parsed, equipped, deltas, weaponSpeed)
 
         -- Role classification of the hovered item
         local hasTankStats = s.DEFENSE > 0 or s.DODGE > 0 or s.PARRY > 0
-        local hasDPSStats  = s.STRENGTH > 0 or s.HIT > 0 or s.EXPERTISE > 0
+        local hasDPSStats  = s.STRENGTH > 0 or s.ATTACK_POWER > 0 or s.HIT > 0 or s.EXPERTISE > 0
                              or s.CRIT > 0 or s.ARP > 0
         local isTankItem = hasTankStats
         local isDPSItem  = hasDPSStats and not hasTankStats
@@ -589,7 +618,7 @@ local function buildVerdict(parsed, equipped, deltas, weaponSpeed)
 
     -- 6) No equipped item in slot -> role-based verdict (no comparison)
     local hasTankStats = s.DEFENSE > 0 or s.DODGE > 0 or s.PARRY > 0
-    local hasDPSStats  = s.STRENGTH > 0 or s.HIT > 0 or s.EXPERTISE > 0
+    local hasDPSStats  = s.STRENGTH > 0 or s.ATTACK_POWER > 0 or s.HIT > 0 or s.EXPERTISE > 0
                          or s.CRIT > 0 or s.ARP > 0
     local hasAgiOrHaste = s.AGILITY > 0 or s.HASTE > 0
 
@@ -610,7 +639,7 @@ end
 -- Bullet builder ("What it actually gives you", max 4 lines)
 -- =====================================================================
 
-local function buildBullets(s)
+local function buildBullets(s, parsed)
     local lines = {}
     local function push(text)
         lines[#lines + 1] = text
@@ -649,8 +678,8 @@ local function buildBullets(s)
     if s.HASTE > 0 then
         push(string.format("  - |cffffff00+%d Haste|r -> Faster melee swing speed", s.HASTE))
     end
-    if s.INTELLECT > 0 or s.SPIRIT > 0 or s.SPELL_POWER > 0 then
-        push("  - |cffff2020Useless mana stats for you|r")
+    if s.INTELLECT > 0 or s.SPIRIT > 0 or s.SPELL_POWER > 0 or (parsed and parsed.isCasterText) then
+        push("  - |cffff2020Useless mana / spell stats for DK|r")
     end
 
     -- Cap at 4 bullet lines
@@ -724,7 +753,7 @@ local function buildBlock(link, tooltip)
     local currentlyEquipped = isItemEquipped(parsed.itemID, equipSlot)
     return {
         verdict    = buildVerdict(parsed, equipped, deltas, weaponSpeed),
-        bullets    = buildBullets(parsed.stats),
+        bullets    = buildBullets(parsed.stats, parsed),
         deltaLine  = not currentlyEquipped and buildDeltaLine(deltas, equipped) or nil,
     }
 end
