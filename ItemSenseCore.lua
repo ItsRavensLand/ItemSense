@@ -202,27 +202,118 @@ local function GetScanTip()
 	return scanTip
 end
 
--- Include random suffix ID (7th field of item link) + enchant/gems distinction so
--- random-enchant items ("of the Battle" vs "of the Bandit" vs "of the Monkey", all itemID 51992)
--- are cached and compared as completely separate items!
-local function ExtractItemKey(link)
+-- Parse full item link fields so random-enchant items ("of the Tiger" vs "of the Bear" vs "of the Monkey")
+-- and WotLK negative RandomSuffix items (which encode scaling in uniqueId) are cached & parsed separately!
+local function ParseItemLinkFields(link)
 	if not link or type(link) ~= "string" then return nil end
-	local id, ench, g1, g2, g3, g4, suffix = link:match("item:(%d+):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*)")
+	local id, ench, g1, g2, g3, g4, suffix, uniq, lvl = link:match("item:(%d+):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):?([^:%|]*)")
 	if not id then
 		id = link:match("item:(%d+)")
 		if not id then return nil end
-		return id .. ":0"
+		return id, "0", "0", ""
 	end
 	suffix = (suffix and suffix ~= "") and suffix or "0"
-	return id .. ":" .. suffix
+	uniq   = (uniq and uniq ~= "") and uniq or "0"
+	lvl    = (lvl and lvl ~= "") and lvl or ""
+	return id, suffix, uniq, lvl
 end
 
-local function ScanTooltipExtras(tip)
+local function ExtractItemKey(link, rarity)
+	local id, suffix, uniq = ParseItemLinkFields(link)
+	if not id then return nil end
+	if rarity == 7 then
+		return id .. ":HL:" .. tostring(UnitLevel("player") or 80)
+	end
+	if suffix ~= "0" then
+		return id .. ":" .. suffix .. ":" .. uniq
+	end
+	return id .. ":0"
+end
+
+-- Build a clean hyperlink with enchants & gems stripped, preserving exact random suffix & scaling!
+local function BuildCleanStatLink(link)
+	local id, suffix, uniq, lvl = ParseItemLinkFields(link)
+	if not id then return link end
+	if lvl ~= "" then
+		return format("item:%s:0:0:0:0:0:%s:%s:%s", id, suffix, uniq, lvl)
+	end
+	return format("item:%s:0:0:0:0:0:%s:%s", id, suffix, uniq)
+end
+
+local function ParseTooltipLineStat(text, out)
+	if not text or text == "" then return end
+	local s = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if s == "" then return end
+
+	-- Direct "+N Stat" lines (base stats, random suffixes, heirlooms)
+	local val, stat = s:match("^%+(%d[%d,]*)%s+(.+)$")
+	if val and stat then
+		local n = tonumber((val:gsub(",", ""))) or 0
+		if n > 0 then
+			local low = lower(stat)
+			if low == "strength" then out.STRENGTH = (out.STRENGTH or 0) + n; return end
+			if low == "agility" then out.AGILITY = (out.AGILITY or 0) + n; return end
+			if low == "stamina" then out.STAMINA = (out.STAMINA or 0) + n; return end
+			if low == "intellect" then out.INTELLECT = (out.INTELLECT or 0) + n; return end
+			if low == "spirit" then out.SPIRIT = (out.SPIRIT or 0) + n; return end
+			if low == "attack power" then out.ATTACK_POWER = (out.ATTACK_POWER or 0) + n; return end
+			if low == "spell power" then out.SPELL_POWER = (out.SPELL_POWER or 0) + n; return end
+			if low == "critical strike rating" then out.CRIT = (out.CRIT or 0) + n; return end
+			if low == "haste rating" then out.HASTE = (out.HASTE or 0) + n; return end
+			if low == "hit rating" then out.HIT = (out.HIT or 0) + n; return end
+			if low == "expertise rating" then out.EXPERTISE = (out.EXPERTISE or 0) + n; return end
+			if low == "armor penetration rating" then out.ARP = (out.ARP or 0) + n; return end
+			if low == "defense rating" then out.DEFENSE = (out.DEFENSE or 0) + n; return end
+			if low == "dodge rating" then out.DODGE = (out.DODGE or 0) + n; return end
+			if low == "parry rating" then out.PARRY = (out.PARRY or 0) + n; return end
+			if low == "shield block rating" or low == "block rating" then out.BLOCK_RATING = (out.BLOCK_RATING or 0) + n; return end
+			if low == "block value" then out.BLOCK_VALUE = (out.BLOCK_VALUE or 0) + n; return end
+			if low == "resilience rating" then out.RESILIENCE = (out.RESILIENCE or 0) + n; return end
+		end
+	end
+
+	-- WotLK 3.3.5a "Equip:" rating / power lines (including random suffixes)
+	local low = lower(s)
+	if low:find("^equip:") then
+		local n
+		n = low:match("attack power by (%d+)")
+		if n then out.ATTACK_POWER = (out.ATTACK_POWER or 0) + tonumber(n); return end
+		n = low:match("spell power by (%d+)")
+		if n then out.SPELL_POWER = (out.SPELL_POWER or 0) + tonumber(n); return end
+		n = low:match("critical strike rating by (%d+)")
+		if n then out.CRIT = (out.CRIT or 0) + tonumber(n); return end
+		n = low:match("haste rating by (%d+)")
+		if n then out.HASTE = (out.HASTE or 0) + tonumber(n); return end
+		n = low:match("hit rating by (%d+)")
+		if n then out.HIT = (out.HIT or 0) + tonumber(n); return end
+		n = low:match("expertise rating by (%d+)")
+		if n then out.EXPERTISE = (out.EXPERTISE or 0) + tonumber(n); return end
+		n = low:match("armor penetration rating by (%d+)")
+		if n then out.ARP = (out.ARP or 0) + tonumber(n); return end
+		n = low:match("defense rating by (%d+)")
+		if n then out.DEFENSE = (out.DEFENSE or 0) + tonumber(n); return end
+		n = low:match("dodge rating by (%d+)")
+		if n then out.DODGE = (out.DODGE or 0) + tonumber(n); return end
+		n = low:match("parry rating by (%d+)")
+		if n then out.PARRY = (out.PARRY or 0) + tonumber(n); return end
+		n = low:match("block rating by (%d+)")
+		if n then out.BLOCK_RATING = (out.BLOCK_RATING or 0) + tonumber(n); return end
+		n = low:match("block value of your shield by (%d+)")
+		if n then out.BLOCK_VALUE = (out.BLOCK_VALUE or 0) + tonumber(n); return end
+		n = low:match("resilience rating by (%d+)")
+		if n then out.RESILIENCE = (out.RESILIENCE or 0) + tonumber(n); return end
+		n = low:match("restores (%d+) mana per 5 sec")
+		if n then out.MP5 = (out.MP5 or 0) + tonumber(n); return end
+	end
+end
+
+local function ScanTooltipExtras(tip, collectStats)
 	local armor, speed, dps = 0, nil, 0
 	local procNote = nil
-	if not tip then return armor, speed, dps, procNote end
+	local tipStats = collectStats and {} or nil
+	if not tip then return armor, speed, dps, procNote, tipStats end
 	local tName = tip:GetName()
-	if not tName then return armor, speed, dps, procNote end
+	if not tName then return armor, speed, dps, procNote, tipStats end
 
 	for i = 1, tip:NumLines() do
 		local lFS = _G[tName .. "TextLeft" .. i]
@@ -231,6 +322,10 @@ local function ScanTooltipExtras(tip)
 		local rt = rFS and rFS:GetText()
 
 		if lt and type(lt) == "string" then
+			-- Stop before Blizzard stat-diff comparisons, set bonuses, socket bonuses, or our own block
+			if lt:find("^If you replace") or lt:find("ItemSense") or lt:find("^%(%d+%) Set:") then
+				break
+			end
 			if armor == 0 then
 				local a = lt:match("^(%d[%d,]*)%s+Armor$")
 				if a then armor = tonumber((a:gsub(",", ""))) or 0 end
@@ -246,13 +341,16 @@ local function ScanTooltipExtras(tip)
 			if not procNote and (lt:find("^Use:") or lt:find("^Equip:.*chance") or lt:find("^Equip:.*Your ")) then
 				procNote = true
 			end
+			if tipStats and not lt:find("^Socket Bonus:") then
+				ParseTooltipLineStat(lt, tipStats)
+			end
 		end
 		if rt and type(rt) == "string" and not speed then
 			local sp = rt:match("Speed%s+(%d+%.?%d*)")
 			if sp then speed = tonumber(sp) end
 		end
 	end
-	return armor, speed, dps, procNote
+	return armor, speed, dps, procNote, tipStats
 end
 
 local function ClassifyWeaponKind(equipSlot, itemSubType, speed)
@@ -272,35 +370,67 @@ end
 function IS:ParseItem(link, liveTooltip)
 	local name, itemLink, rarity, iLevel, minLevel, itemType, itemSubType, _, equipSlot = GetItemInfo(link)
 	if not name or not itemLink then return nil end
-	local itemKey = ExtractItemKey(link) or ExtractItemKey(itemLink)
+	local statLink = (type(link) == "string" and link:find("item:")) and link or itemLink
+	local itemKey = ExtractItemKey(statLink, rarity) or ExtractItemKey(itemLink, rarity)
 	if not itemKey then return nil end
 	if itemCache[itemKey] then return itemCache[itemKey] end
 
-	-- Use original `link` (not GetItemInfo's base itemLink) so random suffix stats are preserved!
-	local statLink = (type(link) == "string" and link:find("item:")) and link or itemLink
+	local _, suffix = ParseItemLinkFields(statLink)
+	local isRandomOrHeirloom = (suffix and suffix ~= "0") or (rarity == 7)
+
+	-- In WotLK 3.3.5a, GetItemStats() ignores random-enchant suffixes ("of the Tiger/Bear/Bandit")
+	-- and returns Lv1 stats for Heirlooms — so we scan a clean (no-enchant/gem) tooltip for those!
 	local raw = GetItemStats(statLink) or {}
 	local stats = {}
+	local rawSum = 0
 	for k, gKey in pairs(STAT_KEYS) do
-		stats[k] = tonumber(raw[gKey]) or 0
+		local v = tonumber(raw[gKey]) or 0
+		stats[k] = v
+		rawSum = rawSum + v
 	end
 	local sockets = 0
 	for i = 1, #SOCKET_KEYS do
 		sockets = sockets + (tonumber(raw[SOCKET_KEYS[i]]) or 0)
 	end
 
-	local armor, speed, dps, hasProc = 0, nil, 0, false
-	if liveTooltip then
-		armor, speed, dps, hasProc = ScanTooltipExtras(liveTooltip)
-	end
-	if not liveTooltip or (ARMOR_SLOTS[equipSlot] and armor == 0) or (WEAPON_SLOTS[equipSlot] and dps == 0) then
+	local needTipStats = isRandomOrHeirloom or (rawSum == 0)
+	local armor, speed, dps, hasProc, tipStats = 0, nil, 0, false, nil
+
+	if needTipStats then
+		-- Scan clean hyperlink (zero enchant/gem contamination, exact random-suffix & heirloom stats!)
+		local cleanLink = BuildCleanStatLink(statLink)
 		local tip = GetScanTip()
 		tip:ClearLines()
-		tip:SetHyperlink(statLink)
-		local a2, sp2, d2, pr2 = ScanTooltipExtras(tip)
-		if armor == 0 then armor = a2 end
-		if not speed then speed = sp2 end
-		if dps == 0 then dps = d2 end
-		if not hasProc then hasProc = pr2 end
+		tip:SetHyperlink(cleanLink)
+		armor, speed, dps, hasProc, tipStats = ScanTooltipExtras(tip, true)
+		-- Fallback to liveTooltip if hidden scanTip didn't populate lines
+		if liveTooltip and (not tipStats or next(tipStats) == nil) then
+			local a2, sp2, d2, pr2, ts2 = ScanTooltipExtras(liveTooltip, true)
+			if armor == 0 then armor = a2 end
+			if not speed then speed = sp2 end
+			if dps == 0 then dps = d2 end
+			if not hasProc then hasProc = pr2 end
+			if ts2 and next(ts2) ~= nil then tipStats = ts2 end
+		end
+		if tipStats and next(tipStats) ~= nil then
+			for k in pairs(STAT_KEYS) do
+				stats[k] = tipStats[k] or 0
+			end
+		end
+	else
+		if liveTooltip then
+			armor, speed, dps, hasProc = ScanTooltipExtras(liveTooltip, false)
+		end
+		if not liveTooltip or (ARMOR_SLOTS[equipSlot] and armor == 0) or (WEAPON_SLOTS[equipSlot] and dps == 0) then
+			local tip = GetScanTip()
+			tip:ClearLines()
+			tip:SetHyperlink(statLink)
+			local a2, sp2, d2, pr2 = ScanTooltipExtras(tip, false)
+			if armor == 0 then armor = a2 end
+			if not speed then speed = sp2 end
+			if dps == 0 then dps = d2 end
+			if not hasProc then hasProc = pr2 end
+		end
 	end
 
 	local parsed = {
@@ -491,12 +621,12 @@ end
 
 -- Equipped Item Comparison ------------------------------------------
 
-local function IsItemEquipped(itemKey, equipSlot)
+local function IsItemEquipped(itemKey, equipSlot, rarity)
 	local slots = SLOT_MAP[equipSlot]
 	if not slots then return false end
 	for i = 1, #slots do
 		local link = GetInventoryItemLink("player", slots[i])
-		if link and ExtractItemKey(link) == itemKey then return true end
+		if link and ExtractItemKey(link, rarity) == itemKey then return true end
 	end
 	return false
 end
@@ -588,6 +718,13 @@ end
 local function BuildDeltaSummary(hovered, equipped)
 	if not equipped then return nil end
 	local parts = {}
+	if (hovered.dps or 0) > 0 and (equipped.dps or 0) > 0 then
+		local dd = hovered.dps - equipped.dps
+		if abs(dd) >= 0.2 then
+			local col = dd > 0 and "|cff4ade80+" or "|cfff87171"
+			parts[#parts + 1] = format("%s%.1f DPS|r", col, dd)
+		end
+	end
 	for i = 1, #DELTA_ORDER do
 		if #parts >= 4 then break end
 		local k = DELTA_ORDER[i]
@@ -620,7 +757,7 @@ local function OnTooltipItem(tooltip)
 		local caps = cfg.dynamicCaps and IS:GetPlayerCapsStatus(build) or nil
 		local opts = { pvpMode = cfg.pvpMode, useRealTalents = cfg.useRealTalents, caps = caps }
 		local mine = IS:ScoreForBuild(parsed, build, opts)
-		local equipped = IsItemEquipped(parsed.itemKey, parsed.equipSlot)
+		local equipped = IsItemEquipped(parsed.itemKey, parsed.equipSlot, parsed.rarity)
 		local clsCol = IS.CLASS_COLORS[build.class] or "|cffffffff"
 		local modeTag = cfg.pvpMode and " |cfffacc15[PvP]|r" or ""
 
@@ -714,6 +851,7 @@ ev:SetScript("OnEvent", function(_, event, arg1)
 		IS:ScanPlayerTalents()
 		if IS.InitUI then IS:InitUI() end
 	elseif event == "PLAYER_TALENT_UPDATE" or event == "ACTIVE_TALENT_GROUP_CHANGED" or event == "PLAYER_LEVEL_UP" then
+		if event == "PLAYER_LEVEL_UP" then IS:ClearCache() end
 		IS:ScanPlayerTalents()
 		if IS.RefreshUI then IS:RefreshUI() end
 	end
