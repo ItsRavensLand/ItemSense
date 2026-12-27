@@ -23,7 +23,7 @@ local BACKDROP_1PX = {
 }
 
 -- Neutral obsidian palette (ElvUI / WarcraftLogs aesthetic — zero muddy colored fills)
-local C_BG       = { 0.047, 0.047, 0.059, 0.96 }
+local C_BG       = { 0.047, 0.047, 0.059, 1.00 }
 local C_SURFACE  = { 0.075, 0.075, 0.094, 1.00 }
 local C_ELEVATED = { 0.105, 0.105, 0.128, 1.00 }
 local C_HOVER    = { 0.135, 0.138, 0.168, 1.00 }
@@ -379,6 +379,7 @@ local function BuildWelcomeFrame()
 	f:SetWidth(W)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
 	f:SetFrameStrata("DIALOG")
+	f:SetToplevel(true)
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
@@ -529,7 +530,9 @@ local function BuildMainFrame()
 	f:SetHeight(448)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
 	f:SetFrameStrata("HIGH")
+	f:SetToplevel(true)
 	f:SetClampedToScreen(true)
+	f:SetScript("OnShow", function(self) self:Raise() end)
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
