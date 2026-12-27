@@ -202,9 +202,19 @@ local function GetScanTip()
 	return scanTip
 end
 
-local function ExtractItemID(link)
+-- Include random suffix ID (7th field of item link) + enchant/gems distinction so
+-- random-enchant items ("of the Battle" vs "of the Bandit" vs "of the Monkey", all itemID 51992)
+-- are cached and compared as completely separate items!
+local function ExtractItemKey(link)
 	if not link or type(link) ~= "string" then return nil end
-	return tonumber(link:match("item:(%d+)"))
+	local id, ench, g1, g2, g3, g4, suffix = link:match("item:(%d+):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*)")
+	if not id then
+		id = link:match("item:(%d+)")
+		if not id then return nil end
+		return id .. ":0"
+	end
+	suffix = (suffix and suffix ~= "") and suffix or "0"
+	return id .. ":" .. suffix
 end
 
 local function ScanTooltipExtras(tip)
@@ -262,11 +272,13 @@ end
 function IS:ParseItem(link, liveTooltip)
 	local name, itemLink, rarity, iLevel, minLevel, itemType, itemSubType, _, equipSlot = GetItemInfo(link)
 	if not name or not itemLink then return nil end
-	local itemID = ExtractItemID(itemLink)
-	if not itemID then return nil end
-	if itemCache[itemID] then return itemCache[itemID] end
+	local itemKey = ExtractItemKey(link) or ExtractItemKey(itemLink)
+	if not itemKey then return nil end
+	if itemCache[itemKey] then return itemCache[itemKey] end
 
-	local raw = GetItemStats(itemLink) or {}
+	-- Use original `link` (not GetItemInfo's base itemLink) so random suffix stats are preserved!
+	local statLink = (type(link) == "string" and link:find("item:")) and link or itemLink
+	local raw = GetItemStats(statLink) or {}
 	local stats = {}
 	for k, gKey in pairs(STAT_KEYS) do
 		stats[k] = tonumber(raw[gKey]) or 0
@@ -283,7 +295,7 @@ function IS:ParseItem(link, liveTooltip)
 	if not liveTooltip or (ARMOR_SLOTS[equipSlot] and armor == 0) or (WEAPON_SLOTS[equipSlot] and dps == 0) then
 		local tip = GetScanTip()
 		tip:ClearLines()
-		tip:SetHyperlink(itemLink)
+		tip:SetHyperlink(statLink)
 		local a2, sp2, d2, pr2 = ScanTooltipExtras(tip)
 		if armor == 0 then armor = a2 end
 		if not speed then speed = sp2 end
@@ -292,9 +304,9 @@ function IS:ParseItem(link, liveTooltip)
 	end
 
 	local parsed = {
-		itemID      = itemID,
+		itemKey     = itemKey,
 		name        = name,
-		link        = itemLink,
+		link        = statLink,
 		rarity      = rarity or 1,
 		iLevel      = iLevel or 0,
 		minLevel    = minLevel or 0,
@@ -309,7 +321,7 @@ function IS:ParseItem(link, liveTooltip)
 		dps         = dps,
 		hasProc     = hasProc,
 	}
-	itemCache[itemID] = parsed
+	itemCache[itemKey] = parsed
 	return parsed
 end
 
@@ -479,12 +491,12 @@ end
 
 -- Equipped Item Comparison ------------------------------------------
 
-local function IsItemEquipped(itemID, equipSlot)
+local function IsItemEquipped(itemKey, equipSlot)
 	local slots = SLOT_MAP[equipSlot]
 	if not slots then return false end
 	for i = 1, #slots do
 		local link = GetInventoryItemLink("player", slots[i])
-		if link and ExtractItemID(link) == itemID then return true end
+		if link and ExtractItemKey(link) == itemKey then return true end
 	end
 	return false
 end
@@ -608,7 +620,7 @@ local function OnTooltipItem(tooltip)
 		local caps = cfg.dynamicCaps and IS:GetPlayerCapsStatus(build) or nil
 		local opts = { pvpMode = cfg.pvpMode, useRealTalents = cfg.useRealTalents, caps = caps }
 		local mine = IS:ScoreForBuild(parsed, build, opts)
-		local equipped = IsItemEquipped(parsed.itemID, parsed.equipSlot)
+		local equipped = IsItemEquipped(parsed.itemKey, parsed.equipSlot)
 		local clsCol = IS.CLASS_COLORS[build.class] or "|cffffffff"
 		local modeTag = cfg.pvpMode and " |cfffacc15[PvP]|r" or ""
 
