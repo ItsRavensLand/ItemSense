@@ -1,86 +1,65 @@
 --[[--------------------------------------------------------------------------
-	ItemSenseUI.lua — First-Run Start Page, Obsidian Setup Panel & Mini Pill
+	ItemSenseUI.lua — Pro Obsidian / ElvUI-Grade Setup UI & First-Run Page
 	WotLK 3.3.5a (Interface 30300, Lua 5.1) • Council of Nerds
 --------------------------------------------------------------------------]]
 
 local IS = _G.ItemSense
 if not IS then return end
 
-local floor = math.floor
+local floor, min, max = math.floor, math.min, math.max
 local format = string.format
 local tinsert, tsort, tconcat = table.insert, table.sort, table.concat
 
 local FONT_PATH = "Fonts\\FRIZQT__.TTF"
-local BACKDROP_SOLID = {
-	bgFile   = "Interface\\Buttons\\WHITE8X8",
-	edgeFile = "Interface\\Buttons\\WHITE8X8",
+local WHITE_TEX = "Interface\\Buttons\\WHITE8X8"
+local AUTO_ICON = "Interface\\Icons\\INV_Misc_Gear_01"
+
+local BACKDROP_1PX = {
+	bgFile   = WHITE_TEX,
+	edgeFile = WHITE_TEX,
 	tile     = false,
 	edgeSize = 1,
 	insets   = { left = 0, right = 0, top = 0, bottom = 0 },
 }
+
+-- Neutral obsidian palette (ElvUI / WarcraftLogs aesthetic — zero muddy colored fills)
+local C_BG       = { 0.047, 0.047, 0.059, 0.96 }
+local C_SURFACE  = { 0.075, 0.075, 0.094, 1.00 }
+local C_ELEVATED = { 0.105, 0.105, 0.128, 1.00 }
+local C_HOVER    = { 0.135, 0.138, 0.168, 1.00 }
+local C_BORDER   = { 0.155, 0.160, 0.195, 1.00 }
+local C_BDR_HI   = { 0.280, 0.290, 0.350, 1.00 }
 
 local welcomeFrame = nil
 local mainFrame    = nil
 local pillFrame    = nil
 local activeTab    = "setup"
 
-local function StyleBox(frame, bgR, bgG, bgB, bgA, bdR, bdG, bdB, bdA)
-	frame:SetBackdrop(BACKDROP_SOLID)
-	frame:SetBackdropColor(bgR, bgG, bgB, bgA or 0.96)
-	frame:SetBackdropBorderColor(bdR or 0.18, bdG or 0.19, bdB or 0.24, bdA or 1)
+-- Helpers -----------------------------------------------------------
+
+local function SetBox(frame, bg, bdr)
+	frame:SetBackdrop(BACKDROP_1PX)
+	frame:SetBackdropColor(bg[1], bg[2], bg[3], bg[4] or 1)
+	local b = bdr or C_BORDER
+	frame:SetBackdropBorderColor(b[1], b[2], b[3], b[4] or 1)
 end
 
-local function MakeButton(parent, w, h, label)
-	local b = CreateFrame("Button", nil, parent)
-	b:SetSize(w, h)
-	StyleBox(b, 0.10, 0.10, 0.13, 0.98, 0.22, 0.23, 0.28, 1)
-
-	local fs = b:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 10.5, "")
-	fs:SetPoint("CENTER", 0, 0)
-	fs:SetText(label or "")
-	fs:SetTextColor(0.90, 0.91, 0.94)
-	b.fs = fs
-
-	b:SetScript("OnEnter", function(self)
-		if self._bgH then
-			self:SetBackdropColor(self._bgH[1], self._bgH[2], self._bgH[3], 1)
-		else
-			self:SetBackdropColor(0.16, 0.17, 0.22, 1)
-		end
-	end)
-	b:SetScript("OnLeave", function(self)
-		if self._bgN then
-			self:SetBackdropColor(self._bgN[1], self._bgN[2], self._bgN[3], 0.98)
-		else
-			self:SetBackdropColor(0.10, 0.10, 0.13, 0.98)
-		end
-	end)
-	return b
+local function AddDivider(parent, yOff, padX)
+	local line = parent:CreateTexture(nil, "ARTWORK")
+	line:SetHeight(1)
+	line:SetPoint("TOPLEFT", padX or 0, yOff)
+	line:SetPoint("TOPRIGHT", -(padX or 0), yOff)
+	line:SetTexture(WHITE_TEX)
+	line:SetVertexColor(0.15, 0.16, 0.20, 1)
+	return line
 end
 
-local function StylePillBtn(btn, isOn, label, onRGB)
-	if isOn then
-		local r, g, b = 0.08, 0.18, 0.12
-		local br, bg, bb = 0.18, 0.56, 0.32
-		if onRGB then
-			r, g, b = onRGB[1] * 0.24, onRGB[2] * 0.24, onRGB[3] * 0.24
-			br, bg, bb = onRGB[1] * 0.78, onRGB[2] * 0.78, onRGB[3] * 0.78
-		end
-		btn._bgN = { r, g, b }
-		btn._bgH = { r + 0.05, g + 0.05, b + 0.05 }
-		btn:SetBackdropColor(r, g, b, 0.98)
-		btn:SetBackdropBorderColor(br, bg, bb, 1)
-		btn.fs:SetText(label)
-		btn.fs:SetTextColor(0.96, 0.97, 0.99)
-	else
-		btn._bgN = { 0.09, 0.09, 0.12 }
-		btn._bgH = { 0.14, 0.15, 0.19 }
-		btn:SetBackdropColor(0.09, 0.09, 0.12, 0.98)
-		btn:SetBackdropBorderColor(0.20, 0.21, 0.26, 1)
-		btn.fs:SetText(label)
-		btn.fs:SetTextColor(0.68, 0.70, 0.76)
+local function GetTreeIcon(treeIdx)
+	if treeIdx and GetTalentTabInfo then
+		local _, icon = GetTalentTabInfo(treeIdx)
+		if icon and icon ~= "" then return icon end
 	end
+	return AUTO_ICON
 end
 
 local function GetClassBuilds()
@@ -88,66 +67,264 @@ local function GetClassBuilds()
 	return IS.BUILDS_BY_CLASS[ts.classFile] or IS.BUILDS_BY_CLASS["WARRIOR"]
 end
 
-local function FormatTopWeights(build)
-	local arr = {}
-	for k, w in pairs(build.w) do
-		if w and w >= 0.8 and k ~= "STAMINA" then
-			tinsert(arr, { k = k, w = w })
+local function MakeFlatButton(parent, w, h, text)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	SetBox(b, C_SURFACE, C_BORDER)
+
+	local fs = b:CreateFontString(nil, "OVERLAY")
+	fs:SetFont(FONT_PATH, 10.5, "")
+	fs:SetPoint("CENTER", 0, 0)
+	fs:SetText(text or "")
+	fs:SetTextColor(0.86, 0.87, 0.90)
+	b.fs = fs
+
+	b:SetScript("OnEnter", function(self)
+		self:SetBackdropColor(C_HOVER[1], C_HOVER[2], C_HOVER[3], 1)
+		if not self._selected then
+			self:SetBackdropBorderColor(C_BDR_HI[1], C_BDR_HI[2], C_BDR_HI[3], 1)
 		end
-	end
-	tsort(arr, function(a, b) return a.w > b.w end)
-	local short = {
-		STRENGTH = "Str", AGILITY = "Agi", INTELLECT = "Int", SPIRIT = "Spi",
-		ATTACK_POWER = "AP", SPELL_POWER = "SP", ARP = "ArP", CRIT = "Crit",
-		HASTE = "Haste", HIT = "Hit", EXPERTISE = "Exp", DEFENSE = "Def",
-		DODGE = "Dodge", PARRY = "Parry", BLOCK_RATING = "Blk", BLOCK_VALUE = "BlkV",
-		MP5 = "MP5", ARMOR = "Armor",
-	}
-	local out = {}
-	for i = 1, math.min(6, #arr) do
-		out[i] = format("%s %.1f", short[arr[i].k] or arr[i].k, arr[i].w)
-	end
-	return tconcat(out, "  •  ")
+	end)
+	b:SetScript("OnLeave", function(self)
+		if self._selected then
+			self:SetBackdropColor(C_ELEVATED[1], C_ELEVATED[2], C_ELEVATED[3], 1)
+		else
+			self:SetBackdropColor(C_SURFACE[1], C_SURFACE[2], C_SURFACE[3], 1)
+			self:SetBackdropBorderColor(C_BORDER[1], C_BORDER[2], C_BORDER[3], 1)
+		end
+	end)
+	return b
 end
 
--- Draggable Floating Mini Pill --------------------------------------
+-- Clean segmented control (2 buttons side-by-side inside a crisp 1px container)
+local function MakeSegmented(parent, w, h, leftLabel, rightLabel, onLeft, onRight)
+	local wrap = CreateFrame("Frame", nil, parent)
+	wrap:SetSize(w, h)
+	SetBox(wrap, { 0.035, 0.035, 0.045, 1 }, C_BORDER)
+
+	local half = floor((w - 4) / 2)
+	local bL = CreateFrame("Button", nil, wrap)
+	bL:SetSize(half, h - 4)
+	bL:SetPoint("LEFT", 2, 0)
+	SetBox(bL, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+	local fsL = bL:CreateFontString(nil, "OVERLAY")
+	fsL:SetFont(FONT_PATH, 10, "")
+	fsL:SetPoint("CENTER", 0, 0)
+	fsL:SetText(leftLabel)
+	bL.fs = fsL
+	bL:SetScript("OnClick", onLeft)
+
+	local bR = CreateFrame("Button", nil, wrap)
+	bR:SetSize(w - 4 - half, h - 4)
+	bR:SetPoint("RIGHT", -2, 0)
+	SetBox(bR, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
+	local fsR = bR:CreateFontString(nil, "OVERLAY")
+	fsR:SetFont(FONT_PATH, 10, "")
+	fsR:SetPoint("CENTER", 0, 0)
+	fsR:SetText(rightLabel)
+	bR.fs = fsR
+	bR:SetScript("OnClick", onRight)
+
+	wrap.SetActive = function(_, isLeft, accentRGB)
+		local r, g, b = 0.22, 0.74, 0.97
+		if accentRGB then r, g, b = accentRGB[1], accentRGB[2], accentRGB[3] end
+		if isLeft then
+			bL:SetBackdropColor(0.13, 0.14, 0.17, 1)
+			bL:SetBackdropBorderColor(r * 0.75, g * 0.75, b * 0.75, 0.9)
+			bL.fs:SetTextColor(0.96, 0.97, 0.99)
+			bR:SetBackdropColor(0, 0, 0, 0)
+			bR:SetBackdropBorderColor(0, 0, 0, 0)
+			bR.fs:SetTextColor(0.55, 0.57, 0.63)
+		else
+			bR:SetBackdropColor(0.13, 0.14, 0.17, 1)
+			bR:SetBackdropBorderColor(r * 0.75, g * 0.75, b * 0.75, 0.9)
+			bR.fs:SetTextColor(0.96, 0.97, 0.99)
+			bL:SetBackdropColor(0, 0, 0, 0)
+			bL:SetBackdropBorderColor(0, 0, 0, 0)
+			bL.fs:SetTextColor(0.55, 0.57, 0.63)
+		end
+	end
+	return wrap
+end
+
+-- Build selector card with real Blizzard Talent Spec Icon
+local function MakeBuildCard(parent, w, h, buildId, title, subtitle, iconTex, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	b._buildId = buildId
+	SetBox(b, C_SURFACE, C_BORDER)
+
+	-- Subtle top selection accent strip (hidden when inactive)
+	local bar = b:CreateTexture(nil, "OVERLAY")
+	bar:SetHeight(2)
+	bar:SetPoint("TOPLEFT", 1, -1)
+	bar:SetPoint("TOPRIGHT", -1, -1)
+	bar:SetTexture(WHITE_TEX)
+	bar:Hide()
+	b.accentBar = bar
+
+	-- Spec icon
+	local icBg = b:CreateTexture(nil, "ARTWORK")
+	icBg:SetSize(24, 24)
+	icBg:SetPoint("LEFT", 8, 0)
+	icBg:SetTexture(WHITE_TEX)
+	icBg:SetVertexColor(0, 0, 0, 0.9)
+
+	local ic = b:CreateTexture(nil, "OVERLAY")
+	ic:SetSize(22, 22)
+	ic:SetPoint("CENTER", icBg, "CENTER", 0, 0)
+	ic:SetTexture(iconTex or AUTO_ICON)
+	ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	b.icon = ic
+
+	local t1 = b:CreateFontString(nil, "OVERLAY")
+	t1:SetFont(FONT_PATH, 10.5, "")
+	t1:SetPoint("TOPLEFT", icBg, "TOPRIGHT", 7, -1)
+	t1:SetPoint("RIGHT", -5, 0)
+	t1:SetJustifyH("LEFT")
+	t1:SetText(title)
+	b.t1 = t1
+
+	local t2 = b:CreateFontString(nil, "OVERLAY")
+	t2:SetFont(FONT_PATH, 8.5, "")
+	t2:SetPoint("BOTTOMLEFT", icBg, "BOTTOMRIGHT", 7, 1)
+	t2:SetPoint("RIGHT", -5, 0)
+	t2:SetJustifyH("LEFT")
+	t2:SetTextColor(0.54, 0.56, 0.62)
+	t2:SetText(subtitle)
+	b.t2 = t2
+
+	b:SetScript("OnClick", onClick)
+	b:SetScript("OnEnter", function(self)
+		self:SetBackdropColor(C_HOVER[1], C_HOVER[2], C_HOVER[3], 1)
+	end)
+	b:SetScript("OnLeave", function(self)
+		local bg = self._selected and C_ELEVATED or C_SURFACE
+		self:SetBackdropColor(bg[1], bg[2], bg[3], 1)
+	end)
+	return b
+end
+
+local function StyleBuildCard(card, selected, rgb)
+	card._selected = selected
+	if selected then
+		card:SetBackdropColor(C_ELEVATED[1], C_ELEVATED[2], C_ELEVATED[3], 1)
+		card:SetBackdropBorderColor(rgb[1] * 0.8, rgb[2] * 0.8, rgb[3] * 0.8, 1)
+		card.accentBar:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+		card.accentBar:Show()
+		card.t1:SetTextColor(0.98, 0.98, 0.99)
+		card.icon:SetDesaturated(false)
+		card.icon:SetAlpha(1.0)
+	else
+		card:SetBackdropColor(C_SURFACE[1], C_SURFACE[2], C_SURFACE[3], 1)
+		card:SetBackdropBorderColor(C_BORDER[1], C_BORDER[2], C_BORDER[3], 1)
+		card.accentBar:Hide()
+		card.t1:SetTextColor(0.72, 0.74, 0.78)
+		card.icon:SetDesaturated(true)
+		card.icon:SetAlpha(0.72)
+	end
+end
+
+-- Build 2-column grid of build cards (never cramped even for Druid's 4+1=5 cards!)
+local function LayoutBuildCards(parent, startY, totalW, targetList)
+	local builds = GetClassBuilds()
+	local items = {
+		{ id = "AUTO", title = "Auto-Detect", sub = "Follows active tree", icon = AUTO_ICON },
+	}
+	for _, b in ipairs(builds) do
+		tinsert(items, { id = b.id, title = b.name, sub = b.role, icon = GetTreeIcon(b.tree) })
+	end
+
+	local cols = 2
+	local gapX, gapY = 8, 6
+	local cardW = floor((totalW - gapX) / cols)
+	local cardH = 38
+
+	for i, it in ipairs(items) do
+		local cIdx = (i - 1) % cols
+		local rIdx = floor((i - 1) / cols)
+		local card = MakeBuildCard(parent, cardW, cardH, it.id, it.title, it.sub, it.icon, function()
+			IS:GetConfig().targetBuild = it.id
+			IS:RefreshUI()
+		end)
+		card:SetPoint("TOPLEFT", cIdx * (cardW + gapX), startY - rIdx * (cardH + gapY))
+		tinsert(targetList, card)
+	end
+	local rows = floor((#items + 1) / 2)
+	return rows * (cardH + gapY)
+end
+
+-- Sleek Mini Progress Bar (for Cap Readiness & Stat Weights)
+local function MakeStatBar(parent, w, h)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(w, h)
+	SetBox(f, { 0.04, 0.04, 0.055, 1 }, { 0.13, 0.14, 0.17, 1 })
+
+	local fill = f:CreateTexture(nil, "ARTWORK")
+	fill:SetPoint("TOPLEFT", 1, -1)
+	fill:SetPoint("BOTTOMLEFT", 1, 1)
+	fill:SetWidth(1)
+	fill:SetTexture(WHITE_TEX)
+	f.fill = fill
+
+	local lFS = f:CreateFontString(nil, "OVERLAY")
+	lFS:SetFont(FONT_PATH, 9.5, "")
+	lFS:SetPoint("LEFT", 6, 0)
+	lFS:SetTextColor(0.92, 0.93, 0.96)
+	f.lFS = lFS
+
+	local rFS = f:CreateFontString(nil, "OVERLAY")
+	rFS:SetFont(FONT_PATH, 9.5, "")
+	rFS:SetPoint("RIGHT", -6, 0)
+	rFS:SetTextColor(0.86, 0.88, 0.92)
+	f.rFS = rFS
+
+	f.SetData = function(self, leftTxt, rightTxt, pct, r, g, b)
+		self.lFS:SetText(leftTxt)
+		self.rFS:SetText(rightTxt)
+		local clamped = max(0, min(1, pct or 0))
+		local maxW = max(1, (self:GetWidth() or w) - 2)
+		self.fill:SetWidth(max(1, floor(maxW * clamped)))
+		self.fill:SetVertexColor(r, g, b, clamped > 0 and 0.34 or 0)
+	end
+	return f
+end
+
+-- Draggable Floating Mini Pill (ElvUI style with real Spec Icon) ----
 
 local function BuildPill()
 	if pillFrame then return pillFrame end
 	local f = CreateFrame("Button", "ItemSenseMiniPill", UIParent)
-	f:SetSize(96, 22)
+	f:SetSize(98, 22)
 	f:SetFrameStrata("MEDIUM")
 	f:SetClampedToScreen(true)
 	f:SetMovable(true)
 	f:EnableMouse(true)
 	f:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	f:RegisterForDrag("LeftButton")
-	StyleBox(f, 0.06, 0.06, 0.08, 0.92, 0.20, 0.22, 0.28, 1)
+	SetBox(f, C_BG, C_BORDER)
 
 	local cfg = IS:GetConfig()
 	if cfg.pillPos then
-		f:SetPoint(cfg.pillPos.p or "TOP", UIParent, cfg.pillPos.rp or "TOP", cfg.pillPos.x or 110, cfg.pillPos.y or -14)
+		f:SetPoint(cfg.pillPos.p or "TOP", UIParent, cfg.pillPos.rp or "TOP", cfg.pillPos.x or 115, cfg.pillPos.y or -14)
 	else
-		f:SetPoint("TOP", UIParent, "TOP", 110, -14)
+		f:SetPoint("TOP", UIParent, "TOP", 115, -14)
 	end
 
-	local dot = f:CreateTexture(nil, "ARTWORK")
-	dot:SetSize(6, 6)
-	dot:SetPoint("LEFT", 7, 0)
-	dot:SetTexture("Interface\\Buttons\\WHITE8X8")
-	f.dot = dot
+	local ic = f:CreateTexture(nil, "ARTWORK")
+	ic:SetSize(14, 14)
+	ic:SetPoint("LEFT", 5, 0)
+	ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	f.icon = ic
 
 	local fs = f:CreateFontString(nil, "OVERLAY")
-	fs:SetFont(FONT_PATH, 9.5, "OUTLINE")
-	fs:SetPoint("LEFT", dot, "RIGHT", 5, 0)
+	fs:SetFont(FONT_PATH, 9.5, "")
+	fs:SetPoint("LEFT", ic, "RIGHT", 5, 0)
 	fs:SetPoint("RIGHT", -5, 0)
 	fs:SetJustifyH("LEFT")
 	f.fs = fs
 
-	f:SetScript("OnDragStart", function(self)
-		self._drag = true
-		self:StartMoving()
-	end)
+	f:SetScript("OnDragStart", function(self) self._drag = true; self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self)
 		self:StopMovingOrSizing()
 		self._drag = false
@@ -160,42 +337,46 @@ local function BuildPill()
 		if btn == "RightButton" then
 			local c = IS:GetConfig()
 			c.pvpMode = not c.pvpMode
-			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[ItemSense]|r Mode: " .. (c.pvpMode and "|cfffacc15PvP|r" or "|cff4ade80PvE|r"))
+			DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[ItemSense]|r Mode switched to " .. (c.pvpMode and "|cfffacc15PvP|r" or "|cff4ade80PvE|r"))
 			IS:RefreshUI()
 		else
 			IS:ToggleUI()
 		end
 	end)
 	f:SetScript("OnEnter", function(self)
+		self:SetBackdropBorderColor(C_BDR_HI[1], C_BDR_HI[2], C_BDR_HI[3], 1)
 		local c = IS:GetConfig()
 		local b = IS:GetActiveBuild()
 		local ts = IS:GetTalentState()
 		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-		GameTooltip:AddLine("|cff38bdf8ItemSense v2|r", 1, 1, 1)
+		GameTooltip:AddLine("ItemSense", 1, 1, 1)
 		if b then
-			GameTooltip:AddDoubleLine("Active Build:", (IS.CLASS_COLORS[b.class] or "") .. b.name .. "|r", 0.7, 0.7, 0.75, 1, 1, 1)
+			GameTooltip:AddDoubleLine("Build:", (IS.CLASS_COLORS[b.class] or "") .. b.name .. "|r", 0.65, 0.67, 0.72, 1, 1, 1)
 		end
-		GameTooltip:AddDoubleLine("Mode / Talents:", format("%s / %s",
-			c.pvpMode and "|cfffacc15PvP|r" or "|cff4ade80PvE|r",
-			c.useRealTalents and format("Real (Lv%d)", ts.level or 1) or "Full Lv80"), 0.7, 0.7, 0.75, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Mode:", c.pvpMode and "|cfffacc15PvP|r" or "|cff4ade80PvE|r", 0.65, 0.67, 0.72, 1, 1, 1)
+		GameTooltip:AddDoubleLine("Talents:", c.useRealTalents and format("Actual (Lv%d)", ts.level or 1) or "Assume Lv80", 0.65, 0.67, 0.72, 0.9, 0.9, 0.95)
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine("|cff9ca3afLeft-Click:|r Open Setup & Options", 1, 1, 1)
-		GameTooltip:AddLine("|cff9ca3afRight-Click:|r Toggle PvE / PvP", 1, 1, 1)
-		GameTooltip:AddLine("|cff9ca3afDrag:|r Move pill", 1, 1, 1)
+		GameTooltip:AddLine("|cff9ca3afLeft-Click:|r Setup & Options", 1, 1, 1)
+		GameTooltip:AddLine("|cff9ca3afRight-Click:|r PvE / PvP", 1, 1, 1)
+		GameTooltip:AddLine("|cff9ca3afDrag:|r Move", 1, 1, 1)
 		GameTooltip:Show()
 	end)
-	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:SetScript("OnLeave", function(self)
+		self:SetBackdropBorderColor(C_BORDER[1], C_BORDER[2], C_BORDER[3], 1)
+		GameTooltip:Hide()
+	end)
 
 	pillFrame = f
 	return f
 end
 
--- First-Run Welcome / Start Page Wizard -----------------------------
+-- First-Run Welcome / Start Page ------------------------------------
 
 local function BuildWelcomeFrame()
 	if welcomeFrame then return welcomeFrame end
+	local W = 456
 	local f = CreateFrame("Frame", "ItemSenseWelcomeFrame", UIParent)
-	f:SetSize(420, 356)
+	f:SetWidth(W)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 30)
 	f:SetFrameStrata("DIALOG")
 	f:SetClampedToScreen(true)
@@ -204,154 +385,148 @@ local function BuildWelcomeFrame()
 	f:RegisterForDrag("LeftButton")
 	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
 	f:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-	StyleBox(f, 0.05, 0.05, 0.07, 0.98, 0.24, 0.36, 0.48, 1)
+	SetBox(f, C_BG, C_BORDER)
 	tinsert(UISpecialFrames, "ItemSenseWelcomeFrame")
 
+	-- Subtle class-colored 2px top stripe
+	local stripe = f:CreateTexture(nil, "OVERLAY")
+	stripe:SetHeight(2)
+	stripe:SetPoint("TOPLEFT", 1, -1)
+	stripe:SetPoint("TOPRIGHT", -1, -1)
+	stripe:SetTexture(WHITE_TEX)
+	f.stripe = stripe
+
 	-- Header
-	local head = CreateFrame("Frame", nil, f)
-	head:SetHeight(36)
-	head:SetPoint("TOPLEFT", 1, -1)
-	head:SetPoint("TOPRIGHT", -1, -1)
-	StyleBox(head, 0.08, 0.09, 0.12, 1, 0.16, 0.18, 0.24, 1)
+	local title = f:CreateFontString(nil, "OVERLAY")
+	title:SetFont(FONT_PATH, 13, "")
+	title:SetPoint("TOPLEFT", 16, -15)
+	title:SetText("|cfffafafaItemSense|r  |cff71717aQuick Setup|r")
 
-	local hTitle = head:CreateFontString(nil, "OVERLAY")
-	hTitle:SetFont(FONT_PATH, 12.5, "OUTLINE")
-	hTitle:SetPoint("LEFT", 12, 0)
-	hTitle:SetText("|cff38bdf8ItemSense|r  |cfffafafaQuick Setup|r")
-
-	local closeBtn = MakeButton(head, 20, 20, "x")
-	closeBtn:SetPoint("RIGHT", -8, 0)
+	local closeBtn = MakeFlatButton(f, 22, 22, "×")
+	closeBtn:SetPoint("TOPRIGHT", -12, -12)
 	closeBtn:SetScript("OnClick", function()
 		IS:GetConfig().setupDone = true
 		f:Hide()
 	end)
 
-	-- Character Detection Banner
-	local infoBox = CreateFrame("Frame", nil, f)
-	infoBox:SetHeight(42)
-	infoBox:SetPoint("TOPLEFT", 12, -46)
-	infoBox:SetPoint("TOPRIGHT", -12, -46)
-	StyleBox(infoBox, 0.08, 0.08, 0.10, 1, 0.16, 0.17, 0.22, 1)
+	AddDivider(f, -42, 0)
 
-	local charInfo = infoBox:CreateFontString(nil, "OVERLAY")
-	charInfo:SetFont(FONT_PATH, 11, "")
-	charInfo:SetPoint("TOPLEFT", 10, -7)
-	f.charInfo = charInfo
+	-- Character Identity Strip
+	local idBar = CreateFrame("Frame", nil, f)
+	idBar:SetHeight(42)
+	idBar:SetPoint("TOPLEFT", 16, -54)
+	idBar:SetPoint("TOPRIGHT", -16, -54)
+	SetBox(idBar, C_SURFACE, C_BORDER)
 
-	local charSub = infoBox:CreateFontString(nil, "OVERLAY")
-	charSub:SetFont(FONT_PATH, 9.5, "")
-	charSub:SetPoint("BOTTOMLEFT", 10, 7)
-	charSub:SetTextColor(0.62, 0.65, 0.72)
-	f.charSub = charSub
+	local idIcon = idBar:CreateTexture(nil, "ARTWORK")
+	idIcon:SetSize(26, 26)
+	idIcon:SetPoint("LEFT", 9, 0)
+	idIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	f.idIcon = idIcon
 
-	-- Step 1: Choose Target Build
-	local s1 = f:CreateFontString(nil, "OVERLAY")
-	s1:SetFont(FONT_PATH, 10, "")
-	s1:SetPoint("TOPLEFT", 14, -98)
-	s1:SetTextColor(0.66, 0.70, 0.78)
-	s1:SetText("1. CHOOSE YOUR TARGET BUILD")
+	local idName = idBar:CreateFontString(nil, "OVERLAY")
+	idName:SetFont(FONT_PATH, 11, "")
+	idName:SetPoint("TOPLEFT", idIcon, "TOPRIGHT", 9, -2)
+	f.idName = idName
 
-	f.buildBtns = {}
-	local builds = GetClassBuilds()
-	local totalChoices = 1 + #builds
-	local btnW = floor((396 - (totalChoices - 1) * 6) / totalChoices)
+	local idSub = idBar:CreateFontString(nil, "OVERLAY")
+	idSub:SetFont(FONT_PATH, 9.5, "")
+	idSub:SetPoint("BOTTOMLEFT", idIcon, "BOTTOMRIGHT", 9, 2)
+	idSub:SetTextColor(0.58, 0.60, 0.66)
+	f.idSub = idSub
 
-	local autoBtn = MakeButton(f, btnW, 28, "Auto-Detect")
-	autoBtn:SetPoint("TOPLEFT", 12, -114)
-	autoBtn._buildId = "AUTO"
-	autoBtn:SetScript("OnClick", function()
-		IS:GetConfig().targetBuild = "AUTO"
-		IS:RefreshUI()
-	end)
-	tinsert(f.buildBtns, autoBtn)
+	local idPts = idBar:CreateFontString(nil, "OVERLAY")
+	idPts:SetFont(FONT_PATH, 10, "")
+	idPts:SetPoint("RIGHT", -10, 0)
+	idPts:SetTextColor(0.66, 0.68, 0.74)
+	f.idPts = idPts
 
-	for i, b in ipairs(builds) do
-		local bb = MakeButton(f, btnW, 28, b.name)
-		bb:SetPoint("LEFT", f.buildBtns[#f.buildBtns], "RIGHT", 6, 0)
-		bb._buildId = b.id
-		bb:SetScript("OnClick", function()
-			IS:GetConfig().targetBuild = b.id
-			IS:RefreshUI()
-		end)
-		tinsert(f.buildBtns, bb)
-	end
+	-- Section 1: Target Build Cards
+	local sec1 = f:CreateFontString(nil, "OVERLAY")
+	sec1:SetFont(FONT_PATH, 9.5, "")
+	sec1:SetPoint("TOPLEFT", 16, -110)
+	sec1:SetTextColor(0.56, 0.58, 0.64)
+	sec1:SetText("TARGET BUILD")
 
-	-- Step 2: Talent Calculation Mode (Leveling vs Endgame)
-	local s2 = f:CreateFontString(nil, "OVERLAY")
-	s2:SetFont(FONT_PATH, 10, "")
-	s2:SetPoint("TOPLEFT", 14, -154)
-	s2:SetTextColor(0.66, 0.70, 0.78)
-	s2:SetText("2. TALENT CALCULATION (LEVELING SAFE)")
+	local gridWrap = CreateFrame("Frame", nil, f)
+	gridWrap:SetPoint("TOPLEFT", 16, -126)
+	gridWrap:SetWidth(W - 32)
+	f.buildCards = {}
+	local gridH = LayoutBuildCards(gridWrap, 0, W - 32, f.buildCards)
+	gridWrap:SetHeight(gridH)
 
-	local btnReal = MakeButton(f, 195, 28, "Real Learned Talents Only")
-	btnReal:SetPoint("TOPLEFT", 12, -170)
-	btnReal:SetScript("OnClick", function()
-		IS:GetConfig().useRealTalents = true
-		IS:RefreshUI()
-	end)
-	f.btnReal = btnReal
+	local yAfter = -126 - gridH - 10
 
-	local btnMax = MakeButton(f, 195, 28, "Assume Full Lv80 Talents")
-	btnMax:SetPoint("LEFT", btnReal, "RIGHT", 6, 0)
-	btnMax:SetScript("OnClick", function()
-		IS:GetConfig().useRealTalents = false
-		IS:RefreshUI()
-	end)
-	f.btnMax = btnMax
+	-- Section 2: Talents & Mode (clean 2-column segmented controls)
+	local lTal = f:CreateFontString(nil, "OVERLAY")
+	lTal:SetFont(FONT_PATH, 9.5, "")
+	lTal:SetPoint("TOPLEFT", 16, yAfter)
+	lTal:SetTextColor(0.56, 0.58, 0.64)
+	lTal:SetText("TALENT SCALING")
 
-	local lvlNote = f:CreateFontString(nil, "OVERLAY")
-	lvlNote:SetFont(FONT_PATH, 9.5, "")
-	lvlNote:SetPoint("TOPLEFT", 14, -203)
-	lvlNote:SetWidth(392)
-	lvlNote:SetJustifyH("LEFT")
-	lvlNote:SetTextColor(0.58, 0.62, 0.68)
-	lvlNote:SetText("With 'Real Learned Talents', a Lv20 Warrior won't get Titan's Grip or Armored to the Teeth bonuses until those talents are actually learned.")
+	local segTal = MakeSegmented(f, 250, 26, "Actual Learned (Leveling)", "Assume Full Lv80",
+		function() IS:GetConfig().useRealTalents = true; IS:RefreshUI() end,
+		function() IS:GetConfig().useRealTalents = false; IS:RefreshUI() end
+	)
+	segTal:SetPoint("TOPLEFT", 16, yAfter - 16)
+	f.segTal = segTal
 
-	-- Step 3: PvE or PvP Mode
-	local s3 = f:CreateFontString(nil, "OVERLAY")
-	s3:SetFont(FONT_PATH, 10, "")
-	s3:SetPoint("TOPLEFT", 14, -236)
-	s3:SetTextColor(0.66, 0.70, 0.78)
-	s3:SetText("3. PLAYSTYLE MODE")
+	local lMode = f:CreateFontString(nil, "OVERLAY")
+	lMode:SetFont(FONT_PATH, 9.5, "")
+	lMode:SetPoint("TOPLEFT", 278, yAfter)
+	lMode:SetTextColor(0.56, 0.58, 0.64)
+	lMode:SetText("PLAYSTYLE")
 
-	local btnPvE = MakeButton(f, 195, 26, "PvE (Dungeons & Raids)")
-	btnPvE:SetPoint("TOPLEFT", 12, -252)
-	btnPvE:SetScript("OnClick", function()
-		IS:GetConfig().pvpMode = false
-		IS:RefreshUI()
-	end)
-	f.btnPvE = btnPvE
+	local segMode = MakeSegmented(f, W - 294, 26, "PvE", "PvP",
+		function() IS:GetConfig().pvpMode = false; IS:RefreshUI() end,
+		function() IS:GetConfig().pvpMode = true; IS:RefreshUI() end
+	)
+	segMode:SetPoint("TOPLEFT", 278, yAfter - 16)
+	f.segMode = segMode
 
-	local btnPvP = MakeButton(f, 195, 26, "PvP (Arena & Battlegrounds)")
-	btnPvP:SetPoint("LEFT", btnPvE, "RIGHT", 6, 0)
-	btnPvP:SetScript("OnClick", function()
-		IS:GetConfig().pvpMode = true
-		IS:RefreshUI()
-	end)
-	f.btnPvP = btnPvP
+	local note = f:CreateFontString(nil, "OVERLAY")
+	note:SetFont(FONT_PATH, 9, "")
+	note:SetPoint("TOPLEFT", 16, yAfter - 48)
+	note:SetWidth(W - 32)
+	note:SetJustifyH("LEFT")
+	note:SetTextColor(0.52, 0.54, 0.60)
+	note:SetText("Actual Learned mode only counts conversion & capstone talents you truly have (e.g. Lv20 Fury won't assume Titan's Grip or Armored to the Teeth).")
 
-	-- Done Button
-	local startBtn = MakeButton(f, 230, 32, "Save & Start Using ItemSense")
-	startBtn:SetPoint("BOTTOM", 0, 14)
-	StylePillBtn(startBtn, true, "Save & Start Using ItemSense", { 0.20, 0.78, 0.42 })
-	startBtn:SetScript("OnClick", function()
+	local yFoot = yAfter - 82
+	AddDivider(f, yFoot, 0)
+
+	local tipHint = f:CreateFontString(nil, "OVERLAY")
+	tipHint:SetFont(FONT_PATH, 9.5, "")
+	tipHint:SetPoint("TOPLEFT", 16, yFoot - 16)
+	tipHint:SetTextColor(0.55, 0.57, 0.63)
+	tipHint:SetText("Type /is anytime to adjust options")
+
+	local doneBtn = MakeFlatButton(f, 168, 28, "Start Using ItemSense")
+	doneBtn:SetPoint("TOPRIGHT", -16, yFoot - 10)
+	doneBtn:SetBackdropColor(0.14, 0.16, 0.20, 1)
+	doneBtn:SetBackdropBorderColor(0.28, 0.64, 0.88, 1)
+	doneBtn.fs:SetTextColor(0.96, 0.98, 1.0)
+	doneBtn._selected = true
+	doneBtn:SetScript("OnClick", function()
 		IS:GetConfig().setupDone = true
 		f:Hide()
 		IS:RefreshUI()
-		DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[ItemSense]|r Setup saved! Hover any item to inspect, or type |cffffff00/is|r to change options anytime.")
 	end)
 
+	f:SetHeight(-yFoot + 50)
 	f:Hide()
 	welcomeFrame = f
 	return f
 end
 
--- Main Setup & Options Panel (/is) ----------------------------------
+-- Main Setup & Options Window (/is) ---------------------------------
 
 local function BuildMainFrame()
 	if mainFrame then return mainFrame end
+	local W = 480
 	local f = CreateFrame("Frame", "ItemSenseMainFrame", UIParent)
-	f:SetSize(446, 396)
+	f:SetWidth(W)
+	f:SetHeight(448)
 	f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
 	f:SetFrameStrata("HIGH")
 	f:SetClampedToScreen(true)
@@ -365,7 +540,7 @@ local function BuildMainFrame()
 		local p, _, rp, x, y = self:GetPoint()
 		c.winPos = { p = p, rp = rp, x = floor(x + 0.5), y = floor(y + 0.5) }
 	end)
-	StyleBox(f, 0.05, 0.05, 0.07, 0.97, 0.18, 0.19, 0.24, 1)
+	SetBox(f, C_BG, C_BORDER)
 	tinsert(UISpecialFrames, "ItemSenseMainFrame")
 
 	local cfg = IS:GetConfig()
@@ -374,182 +549,176 @@ local function BuildMainFrame()
 		f:SetPoint(cfg.winPos.p or "CENTER", UIParent, cfg.winPos.rp or "CENTER", cfg.winPos.x or 0, cfg.winPos.y or 20)
 	end
 
-	-- Header
-	local head = CreateFrame("Frame", nil, f)
-	head:SetHeight(32)
-	head:SetPoint("TOPLEFT", 1, -1)
-	head:SetPoint("TOPRIGHT", -1, -1)
-	StyleBox(head, 0.08, 0.08, 0.11, 1, 0.14, 0.15, 0.19, 1)
+	-- 2px class accent stripe
+	local stripe = f:CreateTexture(nil, "OVERLAY")
+	stripe:SetHeight(2)
+	stripe:SetPoint("TOPLEFT", 1, -1)
+	stripe:SetPoint("TOPRIGHT", -1, -1)
+	stripe:SetTexture(WHITE_TEX)
+	f.stripe = stripe
 
-	local hTitle = head:CreateFontString(nil, "OVERLAY")
-	hTitle:SetFont(FONT_PATH, 12, "OUTLINE")
-	hTitle:SetPoint("LEFT", 12, 0)
-	hTitle:SetText("|cff38bdf8ITEM|r|cfffafafaSENSE|r  |cff71717av2 · 31 WotLK Builds|r")
+	-- Header + Clean Underline Tabs
+	local title = f:CreateFontString(nil, "OVERLAY")
+	title:SetFont(FONT_PATH, 13, "")
+	title:SetPoint("TOPLEFT", 16, -14)
+	title:SetText("|cfffafafaItemSense|r  |cff6b7280v2.0|r")
 
-	local closeBtn = MakeButton(head, 22, 20, "x")
-	closeBtn:SetPoint("RIGHT", -6, 0)
+	local closeBtn = MakeFlatButton(f, 22, 22, "×")
+	closeBtn:SetPoint("TOPRIGHT", -12, -11)
 	closeBtn:SetScript("OnClick", function() f:Hide() end)
 
-	-- Tab Buttons
-	local tabSetup = MakeButton(f, 208, 24, "My Build & Talents")
-	tabSetup:SetPoint("TOPLEFT", 12, -40)
-	tabSetup:SetScript("OnClick", function() activeTab = "setup"; IS:RefreshUI() end)
-	f.tabSetup = tabSetup
-
-	local tabOpts = MakeButton(f, 208, 24, "Tooltip & Options")
-	tabOpts:SetPoint("LEFT", tabSetup, "RIGHT", 6, 0)
-	tabOpts:SetScript("OnClick", function() activeTab = "options"; IS:RefreshUI() end)
-	f.tabOpts = tabOpts
-
-	-- === TAB 1: BUILD & TALENTS ===
-	local pSetup = CreateFrame("Frame", nil, f)
-	pSetup:SetPoint("TOPLEFT", 12, -72)
-	pSetup:SetPoint("BOTTOMRIGHT", -12, 42)
-	f.pSetup = pSetup
-
-	local l1 = pSetup:CreateFontString(nil, "OVERLAY")
-	l1:SetFont(FONT_PATH, 10, "")
-	l1:SetPoint("TOPLEFT", 2, 0)
-	l1:SetTextColor(0.62, 0.65, 0.72)
-	l1:SetText("TARGET BUILD")
-
-	f.buildBtns = {}
-	local builds = GetClassBuilds()
-	local totalC = 1 + #builds
-	local bw = floor((422 - (totalC - 1) * 6) / totalC)
-
-	local ab = MakeButton(pSetup, bw, 26, "Auto")
-	ab:SetPoint("TOPLEFT", 0, -16)
-	ab._buildId = "AUTO"
-	ab:SetScript("OnClick", function() IS:GetConfig().targetBuild = "AUTO"; IS:RefreshUI() end)
-	tinsert(f.buildBtns, ab)
-
-	for _, b in ipairs(builds) do
-		local bb = MakeButton(pSetup, bw, 26, b.name)
-		bb:SetPoint("LEFT", f.buildBtns[#f.buildBtns], "RIGHT", 6, 0)
-		bb._buildId = b.id
-		bb:SetScript("OnClick", function() IS:GetConfig().targetBuild = b.id; IS:RefreshUI() end)
-		tinsert(f.buildBtns, bb)
+	local function MakeTabBtn(label, xOff, tabKey)
+		local b = CreateFrame("Button", nil, f)
+		b:SetSize(118, 26)
+		b:SetPoint("TOPLEFT", xOff, -38)
+		local fs = b:CreateFontString(nil, "OVERLAY")
+		fs:SetFont(FONT_PATH, 10.5, "")
+		fs:SetPoint("CENTER", 0, 1)
+		fs:SetText(label)
+		b.fs = fs
+		local ul = b:CreateTexture(nil, "OVERLAY")
+		ul:SetHeight(2)
+		ul:SetPoint("BOTTOMLEFT", 0, 0)
+		ul:SetPoint("BOTTOMRIGHT", 0, 0)
+		ul:SetTexture(WHITE_TEX)
+		b.ul = ul
+		b:SetScript("OnClick", function() activeTab = tabKey; IS:RefreshUI() end)
+		return b
 	end
 
-	-- Mode & Talent Engine Toggles
-	local btnPvE = MakeButton(pSetup, 102, 24, "PvE Mode")
-	btnPvE:SetPoint("TOPLEFT", 0, -52)
-	btnPvE:SetScript("OnClick", function() IS:GetConfig().pvpMode = false; IS:RefreshUI() end)
-	f.btnPvE = btnPvE
+	f.tabSetup = MakeTabBtn("Build & Math", 16, "setup")
+	f.tabOpts  = MakeTabBtn("Tooltip Options", 142, "options")
+	AddDivider(f, -64, 0)
 
-	local btnPvP = MakeButton(pSetup, 102, 24, "PvP Mode")
-	btnPvP:SetPoint("LEFT", btnPvE, "RIGHT", 6, 0)
-	btnPvP:SetScript("OnClick", function() IS:GetConfig().pvpMode = true; IS:RefreshUI() end)
-	f.btnPvP = btnPvP
+	-- === TAB 1: BUILD & MATH ===
+	local pSetup = CreateFrame("Frame", nil, f)
+	pSetup:SetPoint("TOPLEFT", 16, -74)
+	pSetup:SetPoint("BOTTOMRIGHT", -16, 44)
+	f.pSetup = pSetup
 
-	local btnTalMode = MakeButton(pSetup, 206, 24, "Real Talents Only: ON")
-	btnTalMode:SetPoint("LEFT", btnPvP, "RIGHT", 6, 0)
-	btnTalMode:SetScript("OnClick", function()
-		local c = IS:GetConfig()
-		c.useRealTalents = not c.useRealTalents
-		IS:RefreshUI()
-	end)
-	f.btnTalMode = btnTalMode
+	local contentW = W - 32
+	f.buildCards = {}
+	local gridH = LayoutBuildCards(pSetup, 0, contentW, f.buildCards)
+	local yCtrl = -gridH - 6
 
-	-- Live Character Telemetry Card
+	-- Mode & Talent Segmented Bars
+	local segTal = MakeSegmented(pSetup, 266, 24, "Actual Learned Talents", "Assume Full Lv80",
+		function() IS:GetConfig().useRealTalents = true; IS:RefreshUI() end,
+		function() IS:GetConfig().useRealTalents = false; IS:RefreshUI() end
+	)
+	segTal:SetPoint("TOPLEFT", 0, yCtrl)
+	f.segTal = segTal
+
+	local segMode = MakeSegmented(pSetup, contentW - 274, 24, "PvE", "PvP",
+		function() IS:GetConfig().pvpMode = false; IS:RefreshUI() end,
+		function() IS:GetConfig().pvpMode = true; IS:RefreshUI() end
+	)
+	segMode:SetPoint("TOPRIGHT", 0, yCtrl)
+	f.segMode = segMode
+
+	-- Live Telemetry & Stat Weight Card
 	local card = CreateFrame("Frame", nil, pSetup)
-	card:SetPoint("TOPLEFT", 0, -86)
-	card:SetPoint("TOPRIGHT", 0, -86)
-	card:SetHeight(192)
-	StyleBox(card, 0.07, 0.07, 0.09, 1, 0.16, 0.17, 0.22, 1)
+	card:SetPoint("TOPLEFT", 0, yCtrl - 32)
+	card:SetPoint("BOTTOMRIGHT", 0, 0)
+	SetBox(card, C_SURFACE, C_BORDER)
 
-	local cHead = card:CreateFontString(nil, "OVERLAY")
-	cHead:SetFont(FONT_PATH, 11.5, "OUTLINE")
-	cHead:SetPoint("TOPLEFT", 10, -10)
-	f.cHead = cHead
+	local cTitle = card:CreateFontString(nil, "OVERLAY")
+	cTitle:SetFont(FONT_PATH, 11, "")
+	cTitle:SetPoint("TOPLEFT", 10, -9)
+	f.cTitle = cTitle
 
 	local cSub = card:CreateFontString(nil, "OVERLAY")
-	cSub:SetFont(FONT_PATH, 10, "")
-	cSub:SetPoint("TOPLEFT", 10, -28)
-	cSub:SetTextColor(0.68, 0.72, 0.78)
+	cSub:SetFont(FONT_PATH, 9.5, "")
+	cSub:SetPoint("TOPRIGHT", -10, -10)
+	cSub:SetTextColor(0.58, 0.60, 0.66)
 	f.cSub = cSub
 
-	local cCaps = card:CreateFontString(nil, "OVERLAY")
-	cCaps:SetFont(FONT_PATH, 10, "")
-	cCaps:SetPoint("TOPLEFT", 10, -52)
-	cCaps:SetWidth(400)
-	cCaps:SetJustifyH("LEFT")
-	f.cCaps = cCaps
+	AddDivider(card, -28, 10)
 
-	local cTalTitle = card:CreateFontString(nil, "OVERLAY")
-	cTalTitle:SetFont(FONT_PATH, 10, "")
-	cTalTitle:SetPoint("TOPLEFT", 10, -82)
-	cTalTitle:SetTextColor(0.60, 0.64, 0.70)
-	cTalTitle:SetText("DETECTED CONVERSION & KEY TALENTS:")
+	-- Cap Readiness Progress Bars (up to 2 side-by-side: Hit + Exp/Def)
+	local halfBarW = floor((contentW - 28) / 2)
+	f.capBar1 = MakeStatBar(card, halfBarW, 18)
+	f.capBar1:SetPoint("TOPLEFT", 10, -36)
+	f.capBar2 = MakeStatBar(card, halfBarW, 18)
+	f.capBar2:SetPoint("TOPRIGHT", -10, -36)
 
-	local cTalList = card:CreateFontString(nil, "OVERLAY")
-	cTalList:SetFont(FONT_PATH, 10, "")
-	cTalList:SetPoint("TOPLEFT", 10, -98)
-	cTalList:SetWidth(400)
-	cTalList:SetJustifyH("LEFT")
-	f.cTalList = cTalList
+	-- Detected Talents line
+	local talFS = card:CreateFontString(nil, "OVERLAY")
+	talFS:SetFont(FONT_PATH, 9.5, "")
+	talFS:SetPoint("TOPLEFT", 10, -61)
+	talFS:SetPoint("TOPRIGHT", -10, -61)
+	talFS:SetJustifyH("LEFT")
+	f.talFS = talFS
 
-	local cWTitle = card:CreateFontString(nil, "OVERLAY")
-	cWTitle:SetFont(FONT_PATH, 10, "")
-	cWTitle:SetPoint("TOPLEFT", 10, -138)
-	cWTitle:SetTextColor(0.60, 0.64, 0.70)
-	cWTitle:SetText("ACTIVE BUILD STAT WEIGHTS (TOP STATS):")
+	-- Top 6 Stat Weights visual bars (2 columns x 3 rows)
+	local wHead = card:CreateFontString(nil, "OVERLAY")
+	wHead:SetFont(FONT_PATH, 9, "")
+	wHead:SetPoint("TOPLEFT", 10, -82)
+	wHead:SetTextColor(0.54, 0.56, 0.62)
+	wHead:SetText("BUILD STAT WEIGHTS")
 
-	local cWList = card:CreateFontString(nil, "OVERLAY")
-	cWList:SetFont(FONT_PATH, 10, "")
-	cWList:SetPoint("TOPLEFT", 10, -154)
-	cWList:SetWidth(400)
-	cWList:SetJustifyH("LEFT")
-	cWList:SetTextColor(0.92, 0.86, 0.52)
-	f.cWList = cWList
+	f.weightBars = {}
+	for i = 1, 6 do
+		local col = (i - 1) % 2
+		local row = floor((i - 1) / 2)
+		local wb = MakeStatBar(card, halfBarW, 17)
+		wb:SetPoint("TOPLEFT", 10 + col * (halfBarW + 8), -97 - row * 21)
+		f.weightBars[i] = wb
+	end
 
-	-- === TAB 2: TOOLTIP & DISPLAY OPTIONS ===
+	-- === TAB 2: TOOLTIP OPTIONS ===
 	local pOpts = CreateFrame("Frame", nil, f)
-	pOpts:SetPoint("TOPLEFT", 12, -72)
-	pOpts:SetPoint("BOTTOMRIGHT", -12, 42)
+	pOpts:SetPoint("TOPLEFT", 16, -74)
+	pOpts:SetPoint("BOTTOMRIGHT", -16, 44)
 	f.pOpts = pOpts
 
 	local optDefs = {
-		{ key = "dynamicCaps",     label = "Dynamic Hit / Expertise / Defense Cap Scaling",     desc = "Lowers Hit/Exp weight automatically once your character is over cap." },
-		{ key = "showBestSpecs",   label = "Show 'Best For' Top Specs Across All Classes",      desc = "Displays which WotLK builds want this item most (great for raid loot / AH)." },
-		{ key = "showPurity",      label = "Show Stat Purity % & Wasted-Budget Warnings",       desc = "Flags mixed/diluted items (e.g. Spell Power on Plate melee)." },
-		{ key = "showDeltas",      label = "Show 'vs Equipped' Stat Deltas (+Str / -Hit)",      desc = "Displays quick green/red stat differences against your equipped slot." },
-		{ key = "showConversions", label = "Show Live Talent Conversion Bonuses in Tooltip",    desc = "Shows Armor->AP (Bladed Armor/Armored to Teeth), Int->AP, Spirit->SP." },
-		{ key = "showPill",        label = "Show Floating Mini Pill Button",                    desc = "Small draggable pill for quick setup access and PvE/PvP toggle." },
+		{ key = "dynamicCaps",     label = "Dynamic Cap Scaling",        desc = "Drops Hit & Expertise weight once your character is capped" },
+		{ key = "showBestSpecs",   label = "Best Specs Across Classes",  desc = "Shows top 2 WotLK builds for any item (raid loot / AH)" },
+		{ key = "showPurity",      label = "Stat Purity & Wasted Stats", desc = "Warns when an item wastes budget on off-role stats" },
+		{ key = "showDeltas",      label = "vs Equipped Stat Deltas",    desc = "Shows +Str / -Hit deltas against your equipped slot" },
+		{ key = "showConversions", label = "Talent Conversion Bonuses",  desc = "Displays Bladed Armor, Armored to Teeth, Careful Aim, Fel Armor" },
+		{ key = "showPill",        label = "Floating Mini Pill",         desc = "Show compact draggable pill button on screen" },
 	}
 
 	f.optRows = {}
 	for i, od in ipairs(optDefs) do
-		local row = MakeButton(pOpts, 422, 40, "")
-		row:SetPoint("TOPLEFT", 0, -(i - 1) * 45)
-		row.fs:SetText("")
-
-		local dot = row:CreateTexture(nil, "ARTWORK")
-		dot:SetSize(5, 28)
-		dot:SetPoint("LEFT", 6, 0)
-		dot:SetTexture("Interface\\Buttons\\WHITE8X8")
-		row.dot = dot
+		local row = CreateFrame("Button", nil, pOpts)
+		row:SetHeight(48)
+		row:SetPoint("TOPLEFT", 0, -(i - 1) * 50)
+		row:SetPoint("TOPRIGHT", 0, -(i - 1) * 50)
+		SetBox(row, { 0, 0, 0, 0 }, { 0, 0, 0, 0 })
 
 		local t1 = row:CreateFontString(nil, "OVERLAY")
-		t1:SetFont(FONT_PATH, 10.5, "")
-		t1:SetPoint("TOPLEFT", 18, -6)
+		t1:SetFont(FONT_PATH, 11, "")
+		t1:SetPoint("TOPLEFT", 8, -9)
+		t1:SetTextColor(0.92, 0.93, 0.96)
 		t1:SetText(od.label)
-		row.t1 = t1
 
 		local t2 = row:CreateFontString(nil, "OVERLAY")
-		t2:SetFont(FONT_PATH, 9, "")
-		t2:SetPoint("BOTTOMLEFT", 18, 6)
-		t2:SetTextColor(0.56, 0.59, 0.66)
+		t2:SetFont(FONT_PATH, 9.5, "")
+		t2:SetPoint("BOTTOMLEFT", 8, 9)
+		t2:SetTextColor(0.55, 0.57, 0.63)
 		t2:SetText(od.desc)
-		row.t2 = t2
 
-		local stateFS = row:CreateFontString(nil, "OVERLAY")
-		stateFS:SetFont(FONT_PATH, 10, "OUTLINE")
-		stateFS:SetPoint("RIGHT", -10, 0)
-		row.stateFS = stateFS
+		-- Clean pill switch on the right
+		local sw = CreateFrame("Frame", nil, row)
+		sw:SetSize(44, 20)
+		sw:SetPoint("RIGHT", -8, 0)
+		SetBox(sw, C_SURFACE, C_BORDER)
+		local swFS = sw:CreateFontString(nil, "OVERLAY")
+		swFS:SetFont(FONT_PATH, 9.5, "")
+		swFS:SetPoint("CENTER", 0, 0)
+		row.sw = sw
+		row.swFS = swFS
+
+		if i < #optDefs then
+			AddDivider(row, -48, 4)
+		end
 
 		row._optKey = od.key
+		row:SetScript("OnEnter", function(self) self:SetBackdropColor(0.09, 0.09, 0.12, 1) end)
+		row:SetScript("OnLeave", function(self) self:SetBackdropColor(0, 0, 0, 0) end)
 		row:SetScript("OnClick", function()
 			local c = IS:GetConfig()
 			c[od.key] = not c[od.key]
@@ -558,19 +727,21 @@ local function BuildMainFrame()
 		tinsert(f.optRows, row)
 	end
 
-	-- Footer Bar
-	local wizBtn = MakeButton(f, 148, 24, "Re-run Start Wizard")
-	wizBtn:SetPoint("BOTTOMLEFT", 12, 10)
+	-- Clean Footer
+	AddDivider(f, -404, 0)
+
+	local wizBtn = MakeFlatButton(f, 132, 24, "Open Start Page")
+	wizBtn:SetPoint("BOTTOMLEFT", 16, 10)
 	wizBtn:SetScript("OnClick", function()
 		f:Hide()
 		IS:ShowWelcome()
 	end)
 
-	local cacheBtn = MakeButton(f, 128, 24, "Clear Item Cache")
-	cacheBtn:SetPoint("BOTTOMRIGHT", -12, 10)
+	local cacheBtn = MakeFlatButton(f, 118, 24, "Clear Cache")
+	cacheBtn:SetPoint("BOTTOMRIGHT", -16, 10)
 	cacheBtn:SetScript("OnClick", function()
 		IS:ClearCache()
-		DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[ItemSense]|r Cleared parsed item cache.")
+		DEFAULT_CHAT_FRAME:AddMessage("|cff38bdf8[ItemSense]|r Item cache cleared.")
 	end)
 
 	f:Hide()
@@ -579,6 +750,14 @@ local function BuildMainFrame()
 end
 
 -- Live UI Refresh ---------------------------------------------------
+
+local STAT_NAMES = {
+	STRENGTH = "Strength", AGILITY = "Agility", INTELLECT = "Intellect", SPIRIT = "Spirit",
+	STAMINA = "Stamina", ATTACK_POWER = "Attack Power", SPELL_POWER = "Spell Power",
+	ARP = "Armor Pen", CRIT = "Crit", HASTE = "Haste", HIT = "Hit", EXPERTISE = "Expertise",
+	DEFENSE = "Defense", DODGE = "Dodge", PARRY = "Parry", BLOCK_RATING = "Block",
+	BLOCK_VALUE = "Block Val", MP5 = "MP5", ARMOR = "Armor",
+}
 
 function IS:RefreshUI()
 	local cfg = IS:GetConfig()
@@ -589,35 +768,47 @@ function IS:RefreshUI()
 
 	-- Refresh Mini Pill
 	if pillFrame then
-		pillFrame.dot:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+		pillFrame.icon:SetTexture(build and GetTreeIcon(build.tree) or AUTO_ICON)
 		local tag = build and build.name or "Setup"
 		if #tag > 11 then tag = tag:sub(1, 11) end
 		pillFrame.fs:SetText(format("%s%s|r%s", clsCol, tag, cfg.pvpMode and " |cfffacc15P|r" or ""))
 		if cfg.showPill then pillFrame:Show() else pillFrame:Hide() end
 	end
 
-	-- Refresh Welcome Wizard if shown
+	-- Refresh Welcome Start Page
 	if welcomeFrame and welcomeFrame:IsShown() then
 		local pts = ts.treePts
-		welcomeFrame.charInfo:SetText(format("%sLevel %d %s|r  |cff9ca3af(%d/%d/%d talents)|r",
-			clsCol, ts.level or 1, ts.classFile or "HERO", pts[1] or 0, pts[2] or 0, pts[3] or 0))
-		welcomeFrame.charSub:SetText(format("Detected Active Build: %s%s|r  •  31 WotLK build formulas ready",
-			clsCol, IS:DetectAutoBuild().name))
+		welcomeFrame.stripe:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+		welcomeFrame.idIcon:SetTexture(build and GetTreeIcon(build.tree) or AUTO_ICON)
+		welcomeFrame.idName:SetText(format("%s%s|r  |cff9ca3afLevel %d|r", clsCol, UnitName("player") or "Hero", ts.level or 1))
+		welcomeFrame.idSub:SetText(format("Active Formula: %s%s|r", clsCol, build and build.name or "Auto"))
+		welcomeFrame.idPts:SetText(format("%d / %d / %d", pts[1] or 0, pts[2] or 0, pts[3] or 0))
 
-		for _, bb in ipairs(welcomeFrame.buildBtns) do
-			StylePillBtn(bb, cfg.targetBuild == bb._buildId, bb.fs:GetText(), rgb)
+		for _, card in ipairs(welcomeFrame.buildCards) do
+			StyleBuildCard(card, cfg.targetBuild == card._buildId, rgb)
 		end
-		StylePillBtn(welcomeFrame.btnReal, cfg.useRealTalents, "Real Learned Talents Only", { 0.22, 0.78, 0.45 })
-		StylePillBtn(welcomeFrame.btnMax, not cfg.useRealTalents, "Assume Full Lv80 Talents", { 0.95, 0.76, 0.20 })
-		StylePillBtn(welcomeFrame.btnPvE, not cfg.pvpMode, "PvE (Dungeons & Raids)", { 0.22, 0.74, 0.97 })
-		StylePillBtn(welcomeFrame.btnPvP, cfg.pvpMode, "PvP (Arena & Battlegrounds)", { 0.95, 0.76, 0.20 })
+		welcomeFrame.segTal:SetActive(cfg.useRealTalents, rgb)
+		welcomeFrame.segMode:SetActive(not cfg.pvpMode, rgb)
 	end
 
-	-- Refresh Main Frame if shown
+	-- Refresh Main Setup Window
 	if not mainFrame or not mainFrame:IsShown() then return end
 
-	StylePillBtn(mainFrame.tabSetup, activeTab == "setup", "My Build & Talents", { 0.22, 0.74, 0.97 })
-	StylePillBtn(mainFrame.tabOpts, activeTab == "options", "Tooltip & Options", { 0.22, 0.74, 0.97 })
+	mainFrame.stripe:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+
+	local function StyleTab(tabBtn, isOn)
+		if isOn then
+			tabBtn.fs:SetTextColor(0.96, 0.97, 0.99)
+			tabBtn.ul:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+			tabBtn.ul:Show()
+		else
+			tabBtn.fs:SetTextColor(0.55, 0.57, 0.63)
+			tabBtn.ul:Hide()
+		end
+	end
+	StyleTab(mainFrame.tabSetup, activeTab == "setup")
+	StyleTab(mainFrame.tabOpts,  activeTab == "options")
+
 	if activeTab == "setup" then
 		mainFrame.pSetup:Show()
 		mainFrame.pOpts:Hide()
@@ -626,62 +817,94 @@ function IS:RefreshUI()
 		mainFrame.pOpts:Show()
 	end
 
-	for _, bb in ipairs(mainFrame.buildBtns) do
-		StylePillBtn(bb, cfg.targetBuild == bb._buildId, bb.fs:GetText(), rgb)
+	for _, card in ipairs(mainFrame.buildCards) do
+		StyleBuildCard(card, cfg.targetBuild == card._buildId, rgb)
 	end
-	StylePillBtn(mainFrame.btnPvE, not cfg.pvpMode, "PvE Mode", { 0.22, 0.74, 0.97 })
-	StylePillBtn(mainFrame.btnPvP, cfg.pvpMode, "PvP Mode", { 0.95, 0.76, 0.20 })
-	StylePillBtn(mainFrame.btnTalMode, cfg.useRealTalents,
-		cfg.useRealTalents and "Real Talents Only: ON" or "Assume Lv80 Talents",
-		cfg.useRealTalents and { 0.22, 0.78, 0.45 } or { 0.95, 0.76, 0.20 })
+	mainFrame.segTal:SetActive(cfg.useRealTalents, rgb)
+	mainFrame.segMode:SetActive(not cfg.pvpMode, rgb)
 
 	if build then
 		local pts = ts.treePts
-		mainFrame.cHead:SetText(format("Active Formula: %s%s|r %s", clsCol, build.name, cfg.pvpMode and "|cfffacc15[PvP]|r" or "|cff4ade80[PvE]|r"))
-		mainFrame.cSub:SetText(format("Level %d  •  Talents %d/%d/%d  •  Engine: %s",
-			ts.level or 1, pts[1] or 0, pts[2] or 0, pts[3] or 0,
-			cfg.useRealTalents and "Actual Learned Ranks" or "Full Endgame Ranks"))
+		mainFrame.cTitle:SetText(format("%s%s|r  |cff71717a(%s)|r", clsCol, build.name, cfg.pvpMode and "PvP" or "PvE"))
+		mainFrame.cSub:SetText(format("Lv %d  •  %d/%d/%d", ts.level or 1, pts[1] or 0, pts[2] or 0, pts[3] or 0))
 
+		-- Cap Progress Bars
 		local caps = IS:GetPlayerCapsStatus(build)
-		local capParts = {}
 		if caps.hitCap > 0 then
-			tinsert(capParts, format("Hit: %s%d / %d%s|r", caps.hitCapped and "|cff4ade80" or "|cfffacc15", caps.hitRating, caps.hitCap, caps.hitCapped and " (CAP)" or ""))
-		end
-		if caps.expCap > 0 then
-			tinsert(capParts, format("Exp: %s%d / %d%s|r", caps.expCapped and "|cff4ade80" or "|cfffacc15", caps.expRating, caps.expCap, caps.expCapped and " (CAP)" or ""))
-		end
-		if caps.defCap > 0 then
-			tinsert(capParts, format("Def: %s%d / %d%s|r", caps.defCapped and "|cff4ade80" or "|cfffacc15", caps.defSkill, caps.defCap, caps.defCapped and " (CAP)" or ""))
-		end
-		mainFrame.cCaps:SetText(#capParts > 0 and tconcat(capParts, "   |   ") or "|cff9ca3afNo Hit/Def cap required for this build.|r")
-
-		if not cfg.useRealTalents then
-			mainFrame.cTalList:SetText("|cfffacc15Assuming all max-rank Lv80 class conversion talents.|r")
-		elseif #ts.activeList > 0 then
-			mainFrame.cTalList:SetText("|cff60a5fa" .. tconcat(ts.activeList, "  •  ") .. "|r")
+			local pct = caps.hitRating / caps.hitCap
+			mainFrame.capBar1:SetData("Hit Rating",
+				format("%d / %d%s", caps.hitRating, caps.hitCap, caps.hitCapped and " CAP" or ""),
+				pct, caps.hitCapped and 0.22 or 0.95, caps.hitCapped and 0.80 or 0.72, caps.hitCapped and 0.44 or 0.18)
+			mainFrame.capBar1:Show()
 		else
-			mainFrame.cTalList:SetText("|cff71717aNone learned yet (leveling-safe: endgame talent bonuses stay 0 until learned).|r")
+			mainFrame.capBar1:SetData("Hit Rating", "Not required", 0, 0.4, 0.4, 0.45)
+			mainFrame.capBar1:Show()
 		end
 
-		mainFrame.cWList:SetText(FormatTopWeights(build))
+		if caps.defCap > 0 then
+			local pct = caps.defSkill / caps.defCap
+			mainFrame.capBar2:SetData("Defense",
+				format("%d / %d%s", caps.defSkill, caps.defCap, caps.defCapped and " CAP" or ""),
+				pct, caps.defCapped and 0.22 or 0.95, caps.defCapped and 0.80 or 0.72, caps.defCapped and 0.44 or 0.18)
+		elseif caps.expCap > 0 then
+			local pct = caps.expRating / caps.expCap
+			mainFrame.capBar2:SetData("Expertise",
+				format("%d / %d%s", caps.expRating, caps.expCap, caps.expCapped and " CAP" or ""),
+				pct, caps.expCapped and 0.22 or 0.95, caps.expCapped and 0.80 or 0.72, caps.expCapped and 0.44 or 0.18)
+		else
+			mainFrame.capBar2:SetData("Talent Engine", cfg.useRealTalents and "Actual Ranks" or "Full Lv80", 1, rgb[1], rgb[2], rgb[3])
+		end
+
+		-- Active Conversion Talents
+		if not cfg.useRealTalents then
+			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cfffacc15Using full Lv80 endgame conversion assumptions|r")
+		elseif #ts.activeList > 0 then
+			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff60a5fa" .. tconcat(ts.activeList, "  •  ") .. "|r")
+		else
+			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff6b7280None learned yet (leveling-safe)|r")
+		end
+
+		-- Visual Stat Weight Bars (Top 6)
+		local arr = {}
+		for k, w in pairs(build.w) do
+			if w and w > 0 and k ~= "STAMINA" then
+				tinsert(arr, { k = k, w = w })
+			end
+		end
+		if build.role == "TANK" and build.w.STAMINA then
+			tinsert(arr, { k = "STAMINA", w = build.w.STAMINA })
+		end
+		if cfg.pvpMode then
+			tinsert(arr, { k = "RESILIENCE", w = 3.0 })
+		end
+		tsort(arr, function(a, b) return a.w > b.w end)
+		local topW = (arr[1] and arr[1].w) or 3.0
+		for i = 1, 6 do
+			local wb = mainFrame.weightBars[i]
+			local it = arr[i]
+			if it then
+				local label = STAT_NAMES[it.k] or (it.k == "RESILIENCE" and "Resilience" or it.k)
+				wb:SetData(label, format("%.1f", it.w), it.w / topW, rgb[1], rgb[2], rgb[3])
+				wb:Show()
+			else
+				wb:Hide()
+			end
+		end
 	end
 
+	-- Tooltip Options Switches
 	for _, row in ipairs(mainFrame.optRows) do
 		local on = cfg[row._optKey] == true
 		if on then
-			row._bgN = { 0.08, 0.13, 0.10 }
-			row._bgH = { 0.11, 0.18, 0.14 }
-			row:SetBackdropColor(0.08, 0.13, 0.10, 0.98)
-			row:SetBackdropBorderColor(0.16, 0.44, 0.26, 1)
-			row.dot:SetVertexColor(0.24, 0.86, 0.46, 1)
-			row.stateFS:SetText("|cff4ade80ON|r")
+			row.sw:SetBackdropColor(0.11, 0.14, 0.16, 1)
+			row.sw:SetBackdropBorderColor(rgb[1] * 0.78, rgb[2] * 0.78, rgb[3] * 0.78, 1)
+			row.swFS:SetText("ON")
+			row.swFS:SetTextColor(0.95, 0.97, 0.99)
 		else
-			row._bgN = { 0.08, 0.08, 0.10 }
-			row._bgH = { 0.13, 0.13, 0.16 }
-			row:SetBackdropColor(0.08, 0.08, 0.10, 0.98)
-			row:SetBackdropBorderColor(0.18, 0.19, 0.23, 1)
-			row.dot:SetVertexColor(0.35, 0.36, 0.42, 0.8)
-			row.stateFS:SetText("|cff9ca3afOFF|r")
+			row.sw:SetBackdropColor(0.05, 0.05, 0.07, 1)
+			row.sw:SetBackdropBorderColor(0.18, 0.19, 0.23, 1)
+			row.swFS:SetText("OFF")
+			row.swFS:SetTextColor(0.50, 0.52, 0.58)
 		end
 	end
 end
