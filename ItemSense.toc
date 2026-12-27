@@ -1,6 +1,11 @@
 ## Interface: 30300
-## Title: |cff00ccffItemSense|r
-## Notes: Tells you what gear actually gives you, compares vs equipped, and flags junk or upgrades.
-## Author: ItsRavens
-## Version: 1.1.0
-ItemSense.lua
+## Title: |cff38bdf8ItemSense|r
+## Notes: Per-build WotLK 3.3.5a item scorer & upgrade evaluator (31 talent builds, live talent conversions, dynamic caps, and budget purity).
+## Author: Council of Nerds
+## Version: 2.0.0
+## SavedVariables: ItemSenseDB
+## SavedVariablesPerCharacter: ItemSenseCharDB
+
+ItemSenseBuilds.lua
+ItemSenseCore.lua
+ItemSenseUI.lua
