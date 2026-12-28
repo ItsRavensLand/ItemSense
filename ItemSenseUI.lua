@@ -54,6 +54,26 @@ local function AddDivider(parent, yOff, padX)
 	return line
 end
 
+local function GetAccentRGB(classFile)
+	if classFile == "PRIEST" then
+		-- Frosted ice-blue accent on Priest so borders & stat bars never render flat monochrome gray
+		return { 0.48, 0.76, 0.98 }
+	end
+	return IS.CLASS_RGB[classFile] or { 0.22, 0.74, 0.97 }
+end
+
+local BUILD_HAS_CONVERSION = {
+	dk_blood = true, dk_frost = true, dk_unholy = true,
+	war_arms = true, war_fury = true,
+	hun_bm = true, hun_mm = true, hun_sv = true,
+	sha_enh = true,
+	wlk_aff = true, wlk_dem = true, wlk_des = true,
+	mag_arc = true, mag_fir = true, mag_fro = true,
+	pri_shad = true,
+	dru_bal = true,
+	pal_holy = true,
+}
+
 local function GetTreeIcon(treeIdx)
 	if treeIdx and GetTalentTabInfo then
 		local _, icon = GetTalentTabInfo(treeIdx)
@@ -129,19 +149,19 @@ local function MakeSegmented(parent, w, h, leftLabel, rightLabel, onLeft, onRigh
 		local r, g, b = 0.22, 0.74, 0.97
 		if accentRGB then r, g, b = accentRGB[1], accentRGB[2], accentRGB[3] end
 		if isLeft then
-			bL:SetBackdropColor(0.13, 0.14, 0.17, 1)
-			bL:SetBackdropBorderColor(r * 0.75, g * 0.75, b * 0.75, 0.9)
-			bL.fs:SetTextColor(0.96, 0.97, 0.99)
+			bL:SetBackdropColor(r * 0.22 + 0.055, g * 0.22 + 0.055, b * 0.22 + 0.068, 1)
+			bL:SetBackdropBorderColor(r * 0.68, g * 0.68, b * 0.68, 0.95)
+			bL.fs:SetTextColor(0.98, 0.98, 1.0)
 			bR:SetBackdropColor(0, 0, 0, 0)
 			bR:SetBackdropBorderColor(0, 0, 0, 0)
-			bR.fs:SetTextColor(0.55, 0.57, 0.63)
+			bR.fs:SetTextColor(0.54, 0.56, 0.63)
 		else
-			bR:SetBackdropColor(0.13, 0.14, 0.17, 1)
-			bR:SetBackdropBorderColor(r * 0.75, g * 0.75, b * 0.75, 0.9)
-			bR.fs:SetTextColor(0.96, 0.97, 0.99)
+			bR:SetBackdropColor(r * 0.22 + 0.055, g * 0.22 + 0.055, b * 0.22 + 0.068, 1)
+			bR:SetBackdropBorderColor(r * 0.68, g * 0.68, b * 0.68, 0.95)
+			bR.fs:SetTextColor(0.98, 0.98, 1.0)
 			bL:SetBackdropColor(0, 0, 0, 0)
 			bL:SetBackdropBorderColor(0, 0, 0, 0)
-			bL.fs:SetTextColor(0.55, 0.57, 0.63)
+			bL.fs:SetTextColor(0.54, 0.56, 0.63)
 		end
 	end
 	return wrap
@@ -208,11 +228,11 @@ end
 local function StyleBuildCard(card, selected, rgb)
 	card._selected = selected
 	if selected then
-		card:SetBackdropColor(C_ELEVATED[1], C_ELEVATED[2], C_ELEVATED[3], 1)
-		card:SetBackdropBorderColor(rgb[1] * 0.8, rgb[2] * 0.8, rgb[3] * 0.8, 1)
-		card.accentBar:SetVertexColor(rgb[1], rgb[2], rgb[3], 1)
+		card:SetBackdropColor(rgb[1] * 0.10 + 0.075, rgb[2] * 0.10 + 0.075, rgb[3] * 0.10 + 0.09, 1)
+		card:SetBackdropBorderColor(rgb[1] * 0.68, rgb[2] * 0.68, rgb[3] * 0.68, 1)
+		card.accentBar:SetVertexColor(rgb[1], rgb[2], rgb[3], 0.92)
 		card.accentBar:Show()
-		card.t1:SetTextColor(0.98, 0.98, 0.99)
+		card.t1:SetTextColor(0.98, 0.98, 1.0)
 		card.icon:SetDesaturated(false)
 		card.icon:SetAlpha(1.0)
 	else
@@ -285,7 +305,7 @@ local function MakeStatBar(parent, w, h)
 		local clamped = max(0, min(1, pct or 0))
 		local maxW = max(1, (self:GetWidth() or w) - 2)
 		self.fill:SetWidth(max(1, floor(maxW * clamped)))
-		self.fill:SetVertexColor(r, g, b, clamped > 0 and 0.34 or 0)
+		self.fill:SetVertexColor(r, g, b, clamped > 0 and 0.42 or 0)
 	end
 	return f
 end
@@ -566,8 +586,18 @@ local function BuildMainFrame()
 	title:SetPoint("TOPLEFT", 16, -14)
 	title:SetText("|cfffafafaItemSense|r  |cff6b7280v2.0|r")
 
-	local closeBtn = MakeFlatButton(f, 22, 22, "×")
+	local closeBtn = MakeFlatButton(f, 20, 20, "X")
 	closeBtn:SetPoint("TOPRIGHT", -12, -11)
+	closeBtn.fs:SetTextColor(0.76, 0.78, 0.84)
+	closeBtn:SetScript("OnEnter", function(self)
+		self:SetBackdropColor(0.28, 0.12, 0.14, 1)
+		self:SetBackdropBorderColor(0.55, 0.22, 0.24, 1)
+		self.fs:SetTextColor(1, 0.85, 0.85)
+	end)
+	closeBtn:SetScript("OnLeave", function(self)
+		SetBox(self, C_SURFACE, C_BORDER)
+		self.fs:SetTextColor(0.76, 0.78, 0.84)
+	end)
 	closeBtn:SetScript("OnClick", function() f:Hide() end)
 
 	local function MakeTabBtn(label, xOff, tabKey)
@@ -603,6 +633,10 @@ local function BuildMainFrame()
 	f.buildCards = {}
 	local gridH = LayoutBuildCards(pSetup, 0, contentW, f.buildCards)
 	local yCtrl = -gridH - 6
+
+	-- Tighten window height dynamically so 3-spec classes have zero empty void below stat bars (4-spec Druid gets extra row cleanly)
+	local winH = (gridH > 100) and 462 or 418
+	f:SetHeight(winH)
 
 	-- Mode & Talent Segmented Bars
 	local segTal = MakeSegmented(pSetup, 266, 24, "Actual Learned Talents", "Assume Full Lv80",
@@ -730,8 +764,13 @@ local function BuildMainFrame()
 		tinsert(f.optRows, row)
 	end
 
-	-- Clean Footer
-	AddDivider(f, -404, 0)
+	-- Clean Footer (anchored relative to bottom so height always matches)
+	local footLine = f:CreateTexture(nil, "ARTWORK")
+	footLine:SetHeight(1)
+	footLine:SetPoint("BOTTOMLEFT", 0, 42)
+	footLine:SetPoint("BOTTOMRIGHT", 0, 42)
+	footLine:SetTexture(WHITE_TEX)
+	footLine:SetVertexColor(0.15, 0.16, 0.20, 1)
 
 	local wizBtn = MakeFlatButton(f, 132, 24, "Open Start Page")
 	wizBtn:SetPoint("BOTTOMLEFT", 16, 10)
@@ -766,7 +805,7 @@ function IS:RefreshUI()
 	local cfg = IS:GetConfig()
 	local build = IS:GetActiveBuild()
 	local ts = IS:GetTalentState()
-	local rgb = IS.CLASS_RGB[ts.classFile] or { 0.22, 0.74, 0.97 }
+	local rgb = GetAccentRGB(ts.classFile)
 	local clsCol = IS.CLASS_COLORS[ts.classFile] or "|cffffffff"
 
 	-- Refresh Mini Pill
@@ -863,8 +902,10 @@ function IS:RefreshUI()
 			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cfffacc15Using full Lv80 endgame conversion assumptions|r")
 		elseif #ts.activeList > 0 then
 			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff60a5fa" .. tconcat(ts.activeList, "  •  ") .. "|r")
+		elseif not BUILD_HAS_CONVERSION[build.id] then
+			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff4ade80Direct stat scaling|r  |cff6b7280(no conversions needed for " .. build.name .. ")|r")
 		else
-			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff6b7280None learned yet (leveling-safe)|r")
+			mainFrame.talFS:SetText("|cff9ca3afTalents:|r  |cff6b7280No conversion talents learned yet (leveling-safe)|r")
 		end
 
 		-- Visual Stat Weight Bars (Top 6)
